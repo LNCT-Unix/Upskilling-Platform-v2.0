@@ -372,6 +372,54 @@ Returns the full updated roadmap with the new `percentComplete`, derived `steps[
 
 ---
 
+### 3.5 Milestone Failure Adaptation (Targeted Study Plan + Checklist)
+
+Because the main roadmap is static in PostgreSQL (`categories`, `steps`, `topics`, `resources`), when a user fails a skill milestone test (`milestone_attempts`), call these endpoints to generate only a focused remediation plan (topics to study, alternative conceptual resources, and a trackable checklist) rather than a full roadmap.
+
+#### `POST /api/roadmaps/milestone-failed`
+```json
+{
+  "userId": "user-uuid",
+  "skillId": "skill-uuid",
+  "skillSlug": "spring-framework-ioc",
+  "skillName": "Spring Framework IoC",
+  "attemptId": "milestone-attempt-uuid",
+  "requestId": "req-optional-idempotency-key",
+  "score": 4,
+  "totalQuestions": 8,
+  "wrongQuestions": [
+    {
+      "questionText": "Which annotation marks a class as a Spring-managed service bean?",
+      "explanation": "..."
+    }
+  ],
+  "existingTopics": [
+    { "name": "IoC container", "points": ["Inversion of control", "container role"] }
+  ],
+  "existingResourceUrls": [
+    "https://docs.spring.io/spring-framework/reference/core.html"
+  ]
+}
+```
+* Returns **`201 Created`** (or **`200 OK`** on duplicate `requestId` / `attemptId`) with `{ success: true, data: { _id, userId, skillSlug, summary, topics, checklist, percentComplete, status } }`.
+* Previous `ACTIVE` adaptations for `(userId, skillSlug)` are archived automatically.
+
+#### `GET /api/roadmaps/adaptations/me?userId=<userId>&skillSlug=<optional>`
+* With `skillSlug` or `skillId`: returns the latest `ACTIVE` adaptation (`200 OK`) or `404`.
+* Without `skillSlug`/`skillId`: returns all `ACTIVE` adaptations for `userId` (`200 OK`).
+
+#### `PATCH /api/roadmaps/adaptations/:adaptationId/checklist`
+```json
+{
+  "userId": "user-uuid",
+  "itemId": "check-1",
+  "completed": true
+}
+```
+* Updates `checklist[].completed` and recalculates `percentComplete` (`0`–`100`).
+
+---
+
 ### 3.5 Standard Error Response Format
 All `4xx` and `5xx` errors follow this shape:
 ```json
