@@ -1,6 +1,8 @@
 # Roadmap Service (`roadmap-service`) — Spring Boot Integration Guide
 
-This document is the integration contract between the **Spring Boot Backend** and **`roadmap-service`** (Node.js + Express + MongoDB + Gemini).
+This document is the integration contract between the **Spring Boot Gateway (`gateway`)** and **`roadmap-service`** (Node.js + Express + MongoDB + Gemini).
+
+> **Note:** The main learning roadmap is static in PostgreSQL (`categories`, `steps`, `topics`, `resources`). The older full-roadmap generation endpoints have been removed. `roadmap-service` now generates **targeted milestone-failure recovery plans** (study topics, alternative conceptual resources, and a trackable checklist) whenever a learner fails a skill milestone test.
 
 ---
 
@@ -9,8 +11,8 @@ This document is the integration contract between the **Spring Boot Backend** an
 | Service | Responsibility |
 | :--- | :--- |
 | **React Frontend** | Never calls `roadmap-service` directly. Calls Spring Boot with the user's JWT. |
-| **Spring Boot (Gateway)** | Authenticates the user (JWT), grades the diagnostic assessment in PostgreSQL, sends graded results + `userId` to `roadmap-service` with `x-internal-secret`, and proxies roadmap read/progress calls. |
-| **Node.js (`roadmap-service`)** | Verifies `x-internal-secret`, calls Gemini (`@google/genai`), validates AI output (HTTPS URLs, prerequisite order, hours), stores versioned roadmaps in MongoDB (`ACTIVE` / `ARCHIVED`), and manages progress updates. |
+| **Spring Boot (`gateway`)** | Authenticates the user (JWT), grades milestone attempts (`milestone_attempts`, `milestone_attempt_questions`, `questions`) in PostgreSQL, collects wrong questions + existing static topics/resource URLs for that skill, calls `roadmap-service` with `x-internal-secret`, and proxies adaptation read/checklist calls. |
+| **Node.js (`roadmap-service`)** | Verifies `x-internal-secret`, calls Google Gemini (`@google/genai`) with structured JSON output, validates HTTPS URLs & filters out already-seen URLs, stores versioned adaptations (`ACTIVE` / `ARCHIVED`) in MongoDB (`milestone_adaptations` collection), and updates checklist progress. |
 
 ---
 
@@ -22,405 +24,339 @@ This document is the integration contract between the **Spring Boot Backend** an
   x-internal-secret: <INTERNAL_API_KEY>
   ```
 * **User Identity (`userId`):**
-  * Because `roadmap-service` does not parse browser JWTs, Spring Boot must pass the verified user UUID:
+  * `roadmap-service` does not parse browser JWTs. Spring Boot must inject the verified user UUID from the authenticated security context:
     * In `req.body.userId` for `POST` and `PATCH`
     * In query param `?userId=<uuid>` or header `x-user-id: <uuid>` for `GET`
-  * Every MongoDB read and update filters by `userId`, so one learner can never access or modify another learner's roadmap.
+  * Every MongoDB read and update filters by `userId` so one learner can never access or modify another learner's adaptation.
 
-> **Security Rule:** Grade assessment answers in Spring Boot **before** calling `roadmap-service`. Never forward JWTs, passwords, emails, or raw answer keys.
+> **Security Rule:** Always grade milestone answers in Spring Boot before calling `roadmap-service`, and always inject `userId` on the Spring Boot side rather than trusting a `userId` from the browser.
 
 ---
 
 ## 3. Endpoints
 
-### 3.1 Generate Personalized Roadmap
-`POST /api/roadmaps/generate`
+### 3.1 Generate Milestone-Failure Study Plan & Checklist
+`POST /api/roadmaps/milestone-failed`
 
-Trigger this only when the learner explicitly clicks **"Generate My Roadmap"** after completing an assessment.
+Trigger this when a user submits a milestone assessment (`MilestoneService.submitMilestone`) and **`passed == false`** (e.g., `score < 6` out of `8`).
 
-#### Request Body
+#### Request Body Format
 ```json
 {
-  "requestId": "req-test-001",
   "userId": "e7c2e0b1-4f32-4d2a-92b1-52643a60a7d9",
-  "trackId": "11111111-2222-3333-4444-555555555555",
-  "assessmentRef": "backend-development-attempt-1",
-  "targetRole": "Backend Developer",
-  "studyHoursPerWeek": 10,
-  "assessment": {
-    "assessmentId": "backend-development-attempt-1",
-    "trackSlug": "backend-development",
-    "difficulty": "BEGINNER",
-    "totalQuestions": 4,
-    "correctCount": 2,
-    "wrongCount": 2,
-    "score": 50
-  },
-  "questions": [
+  "skillId": "44556677-8899-0011-2233-445566778899",
+  "skillSlug": "spring-framework-ioc",
+  "skillName": "Spring Framework and IoC",
+  "attemptId": "9a1b2c3d-4e5f-6789-abcd-ef0123456789",
+  "requestId": "req-milestone-fail-001",
+  "score": 4,
+  "totalQuestions": 8,
+  "wrongQuestions": [
     {
-      "questionId": "99887766-5544-3322-1100-aabbccddeeff",
-      "skillSlug": "variables-data-types",
-      "skillName": "Variables & Data Types",
-      "difficulty": "BEGINNER",
-      "questionText": "Which of the following data types in Java is 64-bit?",
-      "isCorrect": true
-    },
-    {
-      "questionId": "44556677-8899-0011-2233-445566778899",
-      "skillSlug": "spring-framework-ioc",
-      "skillName": "Spring Framework IoC",
+      "questionText": "What is the key difference between BeanFactory and ApplicationContext in Spring?",
+      "explanation": "ApplicationContext eagerly initializes singleton beans by default and adds enterprise features such as AOP, internationalization, and event publishing.",
       "difficulty": "INTERMEDIATE",
-      "questionText": "Which annotation marks a class as a Spring-managed service bean?",
-      "isCorrect": false
-    }
-  ],
-  "skills": [
-    {
-      "skillSlug": "variables-data-types",
-      "name": "Variables & Data Types",
-      "categoryName": "Core Programming",
-      "difficultyLevel": "BEGINNER",
-      "status": "UNLOCKED",
-      "masteryScore": 1.0
+      "topicName": "ApplicationContext"
     },
     {
-      "skillSlug": "spring-framework-ioc",
-      "name": "Spring Framework IoC",
-      "categoryName": "Backend Frameworks",
-      "difficultyLevel": "INTERMEDIATE",
-      "status": "LOCKED",
-      "masteryScore": 0.0
-    },
-    {
-      "skillSlug": "docker-basics",
-      "name": "Docker Basics",
-      "categoryName": "DevOps",
-      "difficultyLevel": "INTERMEDIATE",
-      "status": "NOT_ASSESSED",
-      "masteryScore": 0.0
+      "questionText": "Which callback runs after dependency injection is complete on a Spring bean?",
+      "explanation": "@PostConstruct runs after bean properties and dependencies have been populated.",
+      "difficulty": "INTERMEDIATE",
+      "topicName": "Bean lifecycle"
     }
   ],
-  "dependencies": [
-    { "prerequisite": "variables-data-types", "dependent": "classes-objects" },
-    { "prerequisite": "classes-objects", "dependent": "spring-framework-ioc" }
+  "existingTopics": [
+    {
+      "name": "IoC container",
+      "points": ["Inversion of control", "container role"]
+    },
+    {
+      "name": "BeanFactory",
+      "points": ["Lazy loading", "basic container"]
+    },
+    {
+      "name": "ApplicationContext",
+      "points": ["Features over BeanFactory", "configuration"]
+    },
+    {
+      "name": "Bean lifecycle",
+      "points": ["Instantiate", "initialize", "destroy", "callbacks"]
+    }
+  ],
+  "existingResourceUrls": [
+    "https://docs.spring.io/spring-framework/reference/core/beans/introduction.html",
+    "https://www.baeldung.com/inversion-control-and-dependency-injection-in-spring"
   ]
 }
 ```
 
 #### Field Validation Rules
-| Field | Required | Notes |
-| :--- | :--- | :--- |
-| `userId` | **Yes** | Non-empty string (or number) |
-| `targetRole` | **Yes** | Non-empty string |
-| `questions` / `skills` | **At least one** | At least one must be a non-empty array. Each question needs boolean `isCorrect` + (`skillSlug` or `questionText`). Each skill needs `skillSlug` or `name`. |
-| `requestId` | Recommended | Idempotency key per button click. Duplicate `(userId, requestId)` returns `200 OK` with the existing roadmap instead of calling Gemini again. |
-| `trackId` | Recommended | Used for versioning (`v1`, `v2`, ...) and `ACTIVE`/`ARCHIVED` scoping per track. |
-| `studyHoursPerWeek` | Optional | Number `>= 1`. |
-| `assessment` | Optional | Graded summary object. |
-| `dependencies` | Optional | Array of `{ prerequisite, dependent }` slugs; AI output order is validated against these edges. |
+| Field | Required | Type | Notes |
+| :--- | :--- | :--- | :--- |
+| `userId` | **Yes** | String or Number | Non-empty verified user UUID from Spring Boot. |
+| `skillSlug` / `skillName` / `skillId` | **At least one** | String | Non-empty string. If `skillSlug` is omitted, a slug is derived from `skillName` or `skillId`. |
+| `attemptId` | Recommended | String | Non-empty string (`milestone_attempts.id`). Duplicate `(userId, attemptId)` returns `200 OK` with the existing adaptation instead of calling Gemini again. |
+| `requestId` | Recommended | String | Optional idempotency key. Duplicate `(userId, requestId)` returns `200 OK` with the existing adaptation. |
+| `score` | Optional | Number | Non-negative number (`>= 0`). |
+| `totalQuestions` | Optional | Number | Number `>= 1` (defaults to `8`). |
+| `wrongQuestions` | Optional | Array | Array of missed question objects/details (e.g. `questionText`, `explanation`, `difficulty`, `topicName`). |
+| `existingTopics` | Optional | Array | Static PostgreSQL `topics` (`name`, `points`) for this skill so Gemini focuses on the exact concepts. |
+| `existingResourceUrls` | Optional | Array of Strings | URLs from PostgreSQL `resources` table already shown to the user; Gemini is instructed not to repeat them, and validation filters them out when alternatives exist. |
 
 #### Responses
-* **`201 Created`** (new roadmap generated; previous `ACTIVE` roadmap for `(userId, trackId)` becomes `ARCHIVED`)
-* **`200 OK`** (duplicate `requestId` — returns existing roadmap)
-* **`400 Bad Request`** (validation error)
-* **`401 Unauthorized`** (missing or invalid `x-internal-secret`)
-* **`502 Bad Gateway`** (Gemini timeout/failure or invalid AI output — existing `ACTIVE` roadmap remains untouched)
+* **`201 Created`** — New `ACTIVE` adaptation generated and saved; any prior `ACTIVE` adaptation for `(userId, skillSlug)` is automatically set to `ARCHIVED`.
+* **`200 OK`** — Duplicate `requestId` or `attemptId`; returns existing adaptation without calling Gemini.
+* **`400 Bad Request`** — Request validation failure.
+* **`401 Unauthorized`** — Missing or invalid `x-internal-secret` header.
+* **`502 Bad Gateway`** — Gemini timeout/failure or invalid AI output (existing `ACTIVE` adaptation remains untouched).
 
+#### Sample Response (`201 Created`)
 ```json
 {
   "success": true,
   "data": {
-    "_id": "6b0844381f205b5b5a811e13",
+    "_id": "692b1e4c9f8a1234567890ab",
     "userId": "e7c2e0b1-4f32-4d2a-92b1-52643a60a7d9",
-    "trackId": "11111111-2222-3333-4444-555555555555",
-    "targetRole": "Backend Developer",
-    "assessmentRef": "backend-development-attempt-1",
-    "requestId": "req-test-001",
-    "studyHoursPerWeek": 10,
+    "skillId": "44556677-8899-0011-2233-445566778899",
+    "skillSlug": "spring-framework-ioc",
+    "skillName": "Spring Framework and IoC",
+    "attemptId": "9a1b2c3d-4e5f-6789-abcd-ef0123456789",
+    "requestId": "req-milestone-fail-001",
+    "score": 4,
+    "totalQuestions": 8,
     "status": "ACTIVE",
-    "version": 1,
     "percentComplete": 0,
-    "generation": {
-      "model": "gemini-3.8-flash",
-      "promptVersion": "roadmap-v1",
-      "createdAt": "2026-11-26T14:37:44.826Z"
-    },
-    "assessment": {
-      "assessmentId": "backend-development-attempt-1",
-      "trackSlug": "backend-development",
-      "difficulty": "BEGINNER",
-      "totalQuestions": 4,
-      "correctCount": 2,
-      "wrongCount": 2,
-      "score": 50,
-      "questions": [
-        {
-          "questionId": "99887766-5544-3322-1100-aabbccddeeff",
-          "skillSlug": "variables-data-types",
-          "skillName": "Variables & Data Types",
-          "difficulty": "BEGINNER",
-          "questionText": "Which of the following data types in Java is 64-bit?",
-          "isCorrect": true
-        }
-      ]
-    },
-    "skillAnalysis": [
+    "summary": "You scored 4/8 on Spring Framework and IoC. The missed questions show confusion around ApplicationContext vs. BeanFactory initialization timing and bean lifecycle callbacks. Review those two areas with visual walkthroughs and small hands-on exercises before retaking the test.",
+    "topics": [
       {
-        "skillSlug": "variables-data-types",
-        "name": "Variables & Data Types",
-        "categoryName": "Core Programming",
-        "difficultyLevel": "BEGINNER",
-        "status": "UNLOCKED",
-        "masteryScore": 1,
-        "confidence": null,
-        "evidenceCount": 1,
-        "priority": "LOW"
-      },
-      {
-        "skillSlug": "spring-framework-ioc",
-        "name": "Spring Framework IoC",
-        "categoryName": "Backend Frameworks",
-        "difficultyLevel": "INTERMEDIATE",
-        "status": "LOCKED",
-        "masteryScore": 0,
-        "confidence": null,
-        "evidenceCount": 1,
-        "priority": "HIGH"
-      },
-      {
-        "skillSlug": "docker-basics",
-        "name": "Docker Basics",
-        "categoryName": "DevOps",
-        "difficultyLevel": "INTERMEDIATE",
-        "status": "NOT_ASSESSED",
-        "masteryScore": 0,
-        "confidence": null,
-        "evidenceCount": 0,
-        "priority": "MEDIUM"
-      }
-    ],
-    "skillGaps": ["Spring Framework IoC", "RESTful APIs"],
-    "steps": [
-      {
-        "stepId": "step-1",
-        "sequence": 1,
-        "category": "Backend Frameworks",
-        "title": "Mastering Spring Framework & IoC Container",
-        "skill": "Spring Framework IoC",
-        "level": "intermediate",
-        "prerequisites": ["Classes & Objects", "Variables & Data Types"],
-        "estimatedHours": 10,
-        "status": "NOT_STARTED",
-        "reason": "You missed the Spring IoC assessment question; understanding Inversion of Control and Dependency Injection is essential for structuring modern Java enterprise backends.",
-        "topics": [
-          {
-            "topicId": "step-1-0",
-            "name": "Inversion of Control & ApplicationContext",
-            "points": [
-              "Core concept of IoC vs traditional object instantiation",
-              "BeanFactory versus ApplicationContext in Spring",
-              "Spring Bean lifecycle callbacks and configuration scopes"
-            ],
-            "status": "NOT_STARTED"
-          },
-          {
-            "topicId": "step-1-1",
-            "name": "Spring Core Annotations & Dependency Injection",
-            "points": [
-              "Configuring beans with @Component, @Service, and @Repository",
-              "Constructor injection versus setter and field injection",
-              "Using @Autowired, @Qualifier, and @Value annotations"
-            ],
-            "status": "NOT_STARTED"
-          }
+        "topicId": "topic-1",
+        "name": "ApplicationContext vs. BeanFactory Initialization",
+        "reason": "You missed how ApplicationContext instantiates singleton beans eagerly at startup compared to BeanFactory's lazy loading.",
+        "keyPoints": [
+          "BeanFactory creates beans lazily on first getBean() call",
+          "ApplicationContext pre-instantiates singletons on container startup",
+          "ApplicationContext adds BeanPostProcessor auto-registration, AOP, and ApplicationEvents"
         ],
-        "project": {
-          "title": "Dependency Injection Service Container",
-          "description": "Build a command-line application using Spring Core that configures and injects decoupled notification, logging, and user management services via constructor injection."
-        },
         "resources": [
           {
-            "resourceId": null,
-            "title": "Spring Core Technologies Documentation",
-            "url": "https://docs.spring.io/spring-framework/reference/core.html",
+            "title": "Spring IoC Container & ApplicationContext Deep Dive",
+            "url": "https://docs.spring.io/spring-framework/reference/core/beans/basics.html",
             "type": "documentation",
             "platform": "Spring",
-            "description": "Official documentation detailing IoC containers, bean definitions, and dependency injection."
+            "description": "Official reference explaining container instantiation, configuration metadata, and ApplicationContext capabilities."
           },
           {
-            "resourceId": null,
-            "title": "Spring Framework Tutorial for Beginners",
+            "title": "Spring BeanFactory vs ApplicationContext Explained Visually",
             "url": "https://www.youtube.com/watch?v=If1Lw4pLLEo",
             "type": "video",
             "platform": "YouTube - Amigoscode",
-            "description": "Comprehensive video walkthrough covering the core principles of Spring IoC and bean management."
+            "description": "Step-by-step conceptual walkthrough of how Spring creates and manages beans inside ApplicationContext."
+          }
+        ]
+      },
+      {
+        "topicId": "topic-2",
+        "name": "Spring Bean Lifecycle & Initialization Callbacks",
+        "reason": "You missed the order in which dependency injection and @PostConstruct / @PreDestroy callbacks execute.",
+        "keyPoints": [
+          "Constructor runs first, followed by dependency injection",
+          "@PostConstruct executes only after all dependencies are injected",
+          "@PreDestroy runs before container shutdown for singleton beans"
+        ],
+        "resources": [
+          {
+            "title": "Spring Bean Life Cycle Explained with Examples",
+            "url": "https://www.geeksforgeeks.org/bean-life-cycle-in-java-spring/",
+            "type": "article",
+            "platform": "GeeksforGeeks",
+            "description": "Clear sequence diagram and code examples covering @PostConstruct, InitializingBean, and @PreDestroy."
           },
           {
-            "resourceId": null,
-            "title": "Baeldung - Inversion of Control and Dependency Injection in Spring",
-            "url": "https://www.baeldung.com/inversion-control-and-dependency-injection-in-spring",
+            "title": "Guide to @PostConstruct and @PreDestroy",
+            "url": "https://www.baeldung.com/spring-postconstruct-predestroy",
             "type": "tutorial",
             "platform": "Baeldung",
-            "description": "Practical guide explaining component scanning, bean definitions, and autowiring strategies."
+            "description": "Concise tutorial demonstrating lifecycle annotations in a Spring Boot app."
           }
         ]
       }
     ],
-    "createdAt": "2026-11-26T14:37:44.878Z",
-    "updatedAt": "2026-11-26T14:37:44.878Z"
-  }
-}
-```
-
----
-
-### 3.2 Get Active Roadmap
-`GET /api/roadmaps/me?userId=<userId>&trackId=<trackId>`
-
-* `trackId` is optional; if provided, filters to that track.
-* Returns the latest `ACTIVE` roadmap sorted by `{ version: -1 }`.
-* **`200 OK`**: Same `{ "success": true, "data": { ... } }` structure as Section 3.1.
-* **`404 Not Found`**:
-  ```json
-  {
-    "success": false,
-    "message": "No active Roadmap found"
-  }
-  ```
-
----
-
-### 3.3 Get Roadmap Version History
-`GET /api/roadmaps/me/history?userId=<userId>&trackId=<trackId>`
-
-* Returns all versions (`ACTIVE` and `ARCHIVED`) sorted by `{ version: -1 }`.
-* **`200 OK`**:
-  ```json
-  {
-    "success": true,
-    "data": [
+    "checklist": [
       {
-        "_id": "6b08469f1f205b5b5a811e25",
-        "userId": "e7c2e0b1-4f32-4d2a-92b1-52643a60a7d9",
-        "trackId": "11111111-2222-3333-4444-555555555555",
-        "targetRole": "Backend Developer",
-        "status": "ACTIVE",
-        "version": 2,
-        "percentComplete": 0,
-        "steps": [ ... ]
+        "itemId": "check-1",
+        "topicId": "topic-1",
+        "task": "Compare BeanFactory lazy loading vs ApplicationContext eager singleton startup using a small log statement in a bean constructor",
+        "completed": false
       },
       {
-        "_id": "6b0844381f205b5b5a811e13",
-        "userId": "e7c2e0b1-4f32-4d2a-92b1-52643a60a7d9",
-        "trackId": "11111111-2222-3333-4444-555555555555",
-        "targetRole": "Backend Developer",
-        "status": "ARCHIVED",
-        "version": 1,
-        "percentComplete": 25,
-        "steps": [ ... ]
+        "itemId": "check-2",
+        "topicId": "topic-1",
+        "task": "List 4 features ApplicationContext provides over BeanFactory (events, i18n, AOP integration, auto BeanPostProcessors)",
+        "completed": false
+      },
+      {
+        "itemId": "check-3",
+        "topicId": "topic-2",
+        "task": "Add @PostConstruct and @PreDestroy methods to a sample service bean and observe console execution order",
+        "completed": false
+      },
+      {
+        "itemId": "check-4",
+        "topicId": "topic-2",
+        "task": "Review BeanPostProcessor vs InitializingBean order and retake the Spring Framework IoC milestone quiz",
+        "completed": false
       }
-    ]
+    ],
+    "generation": {
+      "model": "gemini-2.5-flash",
+      "promptVersion": "milestone-adaptation-v1",
+      "createdAt": "2026-11-30T17:10:12.400Z"
+    },
+    "createdAt": "2026-11-30T17:10:12.415Z",
+    "updatedAt": "2026-11-30T17:10:12.415Z"
   }
-  ```
+}
+```
 
 ---
 
-### 3.4 Update Topic / Step Progress
-`PATCH /api/roadmaps/:roadmapId/progress`
+### 3.2 Get Active Milestone Adaptation(s)
+`GET /api/roadmaps/adaptations/me?userId=<userId>&skillSlug=<optional>&skillId=<optional>&includeArchived=<optional>`
 
-#### Request Body
-```json
-{
-  "userId": "e7c2e0b1-4f32-4d2a-92b1-52643a60a7d9",
-  "stepId": "step-1",
-  "topicId": "step-1-0",
-  "status": "COMPLETED"
-}
-```
-* `status`: must be `"NOT_STARTED"`, `"IN_PROGRESS"`, or `"COMPLETED"`.
-* `topicId` *(optional)*:
-  * If provided, updates that topic's `status` and automatically derives the parent step's `status` (`COMPLETED` when all topics are done, `IN_PROGRESS` when partially done, `NOT_STARTED` when none).
-  * If omitted, updates `stepId`'s `status` directly.
-* Automatically recalculates `percentComplete` (`0`–`100`).
+#### Query Parameters
+| Parameter | Required | Notes |
+| :--- | :--- | :--- |
+| `userId` | **Yes** | Verified user UUID (can also be sent via `x-user-id` header). |
+| `skillSlug` | Optional | Filter to a single skill slug. If `skillSlug` or `skillId` is provided, returns a single object (or `404`). |
+| `skillId` | Optional | Filter to a single skill UUID. |
+| `includeArchived` | Optional | Pass `"true"` to include `ARCHIVED` adaptations; defaults to `ACTIVE` only. |
 
-#### Success Response (`200 OK`)
-Returns the full updated roadmap with the new `percentComplete`, derived `steps[].status`, and updated `topics[].status`:
+#### Sample Response — Single Skill (`GET /api/roadmaps/adaptations/me?userId=...&skillSlug=spring-framework-ioc`)
+**`200 OK`**
 ```json
 {
   "success": true,
   "data": {
-    "_id": "6b0844381f205b5b5a811e13",
+    "_id": "692b1e4c9f8a1234567890ab",
     "userId": "e7c2e0b1-4f32-4d2a-92b1-52643a60a7d9",
+    "skillId": "44556677-8899-0011-2233-445566778899",
+    "skillSlug": "spring-framework-ioc",
+    "skillName": "Spring Framework and IoC",
+    "attemptId": "9a1b2c3d-4e5f-6789-abcd-ef0123456789",
+    "score": 4,
+    "totalQuestions": 8,
     "status": "ACTIVE",
-    "version": 1,
     "percentComplete": 25,
-    "steps": [
-      {
-        "stepId": "step-1",
-        "status": "IN_PROGRESS",
-        "topics": [
-          { "topicId": "step-1-0", "name": "Inversion of Control & ApplicationContext", "status": "COMPLETED" },
-          { "topicId": "step-1-1", "name": "Spring Core Annotations & Dependency Injection", "status": "NOT_STARTED" }
-        ]
-      }
-    ]
+    "summary": "You scored 4/8 on Spring Framework and IoC...",
+    "topics": [ ... ],
+    "checklist": [ ... ]
   }
 }
 ```
-* **`400 Bad Request`**: Invalid `roadmapId`, missing `stepId`, or invalid `status`.
-* **`404 Not Found`**: Roadmap, step, or topic not found, or `roadmapId` does not belong to `userId`.
 
----
-
-### 3.5 Milestone Failure Adaptation (Targeted Study Plan + Checklist)
-
-Because the main roadmap is static in PostgreSQL (`categories`, `steps`, `topics`, `resources`), when a user fails a skill milestone test (`milestone_attempts`), call these endpoints to generate only a focused remediation plan (topics to study, alternative conceptual resources, and a trackable checklist) rather than a full roadmap.
-
-#### `POST /api/roadmaps/milestone-failed`
+**`404 Not Found`** (when `skillSlug` or `skillId` is provided and no matching adaptation exists):
 ```json
 {
-  "userId": "user-uuid",
-  "skillId": "skill-uuid",
-  "skillSlug": "spring-framework-ioc",
-  "skillName": "Spring Framework IoC",
-  "attemptId": "milestone-attempt-uuid",
-  "requestId": "req-optional-idempotency-key",
-  "score": 4,
-  "totalQuestions": 8,
-  "wrongQuestions": [
+  "success": false,
+  "message": "No active milestone adaptation found"
+}
+```
+
+#### Sample Response — All Active Adaptations (`GET /api/roadmaps/adaptations/me?userId=...`)
+**`200 OK`** (returns an array sorted by `updatedAt` descending; empty array `[]` if none exist):
+```json
+{
+  "success": true,
+  "data": [
     {
-      "questionText": "Which annotation marks a class as a Spring-managed service bean?",
-      "explanation": "..."
+      "_id": "692b1e4c9f8a1234567890ab",
+      "userId": "e7c2e0b1-4f32-4d2a-92b1-52643a60a7d9",
+      "skillSlug": "spring-framework-ioc",
+      "skillName": "Spring Framework and IoC",
+      "status": "ACTIVE",
+      "percentComplete": 25,
+      "summary": "...",
+      "topics": [ ... ],
+      "checklist": [ ... ]
     }
-  ],
-  "existingTopics": [
-    { "name": "IoC container", "points": ["Inversion of control", "container role"] }
-  ],
-  "existingResourceUrls": [
-    "https://docs.spring.io/spring-framework/reference/core.html"
   ]
 }
 ```
-* Returns **`201 Created`** (or **`200 OK`** on duplicate `requestId` / `attemptId`) with `{ success: true, data: { _id, userId, skillSlug, summary, topics, checklist, percentComplete, status } }`.
-* Previous `ACTIVE` adaptations for `(userId, skillSlug)` are archived automatically.
 
-#### `GET /api/roadmaps/adaptations/me?userId=<userId>&skillSlug=<optional>`
-* With `skillSlug` or `skillId`: returns the latest `ACTIVE` adaptation (`200 OK`) or `404`.
-* Without `skillSlug`/`skillId`: returns all `ACTIVE` adaptations for `userId` (`200 OK`).
+---
 
-#### `PATCH /api/roadmaps/adaptations/:adaptationId/checklist`
+### 3.3 Update Adaptation Checklist Item
+`PATCH /api/roadmaps/adaptations/:adaptationId/checklist`
+
+Updates a single checklist item's `completed` boolean and recalculates `percentComplete` (`0`–`100`).
+
+#### Request Body Format
 ```json
 {
-  "userId": "user-uuid",
+  "userId": "e7c2e0b1-4f32-4d2a-92b1-52643a60a7d9",
   "itemId": "check-1",
   "completed": true
 }
 ```
-* Updates `checklist[].completed` and recalculates `percentComplete` (`0`–`100`).
+
+#### Field Validation Rules
+| Field | Required | Type | Notes |
+| :--- | :--- | :--- | :--- |
+| `adaptationId` (path) | **Yes** | MongoDB ObjectId | Must be a valid 24-char ObjectId. |
+| `userId` | **Yes** | String or Number | Verified user UUID (ownership check). |
+| `itemId` | **Yes** | String | Non-empty checklist `itemId` (e.g., `"check-1"`). |
+| `completed` | **Yes** | Boolean | Must be `true` or `false`. |
+
+#### Sample Response (`200 OK`)
+```json
+{
+  "success": true,
+  "data": {
+    "_id": "692b1e4c9f8a1234567890ab",
+    "userId": "e7c2e0b1-4f32-4d2a-92b1-52643a60a7d9",
+    "skillSlug": "spring-framework-ioc",
+    "skillName": "Spring Framework and IoC",
+    "status": "ACTIVE",
+    "percentComplete": 25,
+    "summary": "You scored 4/8 on Spring Framework and IoC...",
+    "topics": [ ... ],
+    "checklist": [
+      {
+        "itemId": "check-1",
+        "topicId": "topic-1",
+        "task": "Compare BeanFactory lazy loading vs ApplicationContext eager singleton startup using a small log statement in a bean constructor",
+        "completed": true
+      },
+      {
+        "itemId": "check-2",
+        "topicId": "topic-1",
+        "task": "List 4 features ApplicationContext provides over BeanFactory (events, i18n, AOP integration, auto BeanPostProcessors)",
+        "completed": false
+      },
+      {
+        "itemId": "check-3",
+        "topicId": "topic-2",
+        "task": "Add @PostConstruct and @PreDestroy methods to a sample service bean and observe console execution order",
+        "completed": false
+      },
+      {
+        "itemId": "check-4",
+        "topicId": "topic-2",
+        "task": "Review BeanPostProcessor vs InitializingBean order and retake the Spring Framework IoC milestone quiz",
+        "completed": false
+      }
+    ],
+    "updatedAt": "2026-11-30T17:15:00.120Z"
+  }
+}
+```
+
+* **`400 Bad Request`**: Invalid `adaptationId`, missing/empty `itemId`, or non-boolean `completed`.
+* **`404 Not Found`**: Adaptation not found (or belongs to another `userId`), or `itemId` not found in `checklist`.
 
 ---
 
-### 3.5 Standard Error Response Format
+### 3.4 Standard Error Response Format
 All `4xx` and `5xx` errors follow this shape:
 ```json
 {
@@ -431,16 +367,27 @@ All `4xx` and `5xx` errors follow this shape:
 
 | Status | When it happens |
 | :--- | :--- |
-| `400` | Missing/invalid `userId`, `targetRole`, `questions`/`skills`, `roadmapId`, `stepId`, or `status` |
+| `400` | Missing/invalid `userId`, missing skill identifier (`skillSlug`/`skillName`/`skillId`), invalid `adaptationId`, invalid `itemId`, or non-boolean `completed` |
 | `401` | Missing or invalid `x-internal-secret` header |
-| `404` | Active roadmap, step, or topic not found (or `roadmapId` belongs to another `userId`) |
+| `404` | Adaptation or checklist `itemId` not found (or belongs to another `userId`) |
 | `500` | Unexpected server/database error |
-| `502` | Gemini timeout/failure or invalid AI output (existing `ACTIVE` roadmap is untouched) |
+| `502` | Gemini timeout/failure or invalid AI output (existing `ACTIVE` adaptation stays untouched) |
 
 ---
 
-## 4. Spring Boot Integration Notes
+## 4. Spring Boot Integration Guide (What to Add in `gateway`)
 
-1. **HTTP Timeout:** `POST /api/roadmaps/generate` calls Gemini and has a `45s` AI timeout on the Node.js side. Configure Spring Boot's `RestClient` / `WebClient` read timeout for this endpoint to at least **60 seconds**.
-2. **Idempotency:** Generate a UUID `requestId` per user click (or pass one from the frontend) so retries or double-clicks don't trigger duplicate Gemini calls.
-3. **Environment Config:** Ensure Spring Boot's `application.yml` / `.env` uses the exact same `INTERNAL_API_KEY` value as `roadmap-service` and sends it in the `x-internal-secret` header.
+1. **PostgreSQL → Payload Mapping (inside `MilestoneService.submitMilestone` when `!passed`):**
+   - `userId` ← `user.getId().toString()`
+   - `skillId` ← `skill.getId().toString()`
+   - `skillSlug` ← `skill.getSlug()`
+   - `skillName` ← `skill.getName()`
+   - `attemptId` ← `attempt.getId().toString()`
+   - `score` ← `score` (`0..8`)
+   - `totalQuestions` ← `total` (`8`)
+   - `wrongQuestions` ← filter `attemptQuestions` where `!Boolean.TRUE.equals(maq.getIsCorrect())` and map `{ questionText, explanation, difficulty }` from `maq.getQuestion()`.
+   - `existingTopics` & `existingResourceUrls` ← query static `topics` (`RoadmapTopicRepository`) and `resources` (`RoadmapResourceRepository`) for the skill/step so Gemini avoids repeating already-seen resource URLs.
+2. **HTTP Timeout:** `POST /api/roadmaps/milestone-failed` calls Gemini with a `45s` timeout on the Node.js side. Keep Spring Boot's `RestClient` read timeout at **>= 60 seconds** (currently `90s` in `NodeRoadmapClient`).
+3. **Non-blocking / Failure Isolation:** If `roadmap-service` returns `502` or times out, log the warning and still return the graded `SubmitMilestoneResponse` (`passed = false`) so the user's test submission in PostgreSQL is never rolled back.
+4. **Idempotency:** Always pass `attemptId` (and/or a deterministic `requestId`); repeated calls for the same failed attempt return `200 OK` with the saved MongoDB document without invoking Gemini again.
+5. **Environment Config:** Ensure `gateway` (`roadmap.service.internal-secret`) and `roadmap-service` (`INTERNAL_API_KEY`) use the exact same secret sent in `x-internal-secret`.

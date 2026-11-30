@@ -1,13 +1,13 @@
 # Roadmap Service (`roadmap-service`)
 
-Internal Node.js (Express + Mongoose + Google Gemini) microservice for the Upskilling Platform. It generates personalized, prerequisite-ordered learning roadmaps from graded diagnostic assessments, stores versioned roadmaps in MongoDB, and tracks learner progress.
+Internal Node.js (Express + Mongoose + Google Gemini) microservice for the Upskilling Platform. Because the main learning roadmap is static in PostgreSQL, `roadmap-service` adapts dynamically when a learner fails a skill milestone test—generating a focused recovery plan with study topics, alternative conceptual resources, and a trackable checklist stored in MongoDB.
 
 ---
 
 ## Tech Stack
 - **Runtime:** Node.js (CommonJS)
 - **Framework:** Express 5
-- **Database:** MongoDB via Mongoose (`roadmaps` collection)
+- **Database:** MongoDB via Mongoose (`milestone_adaptations` collection)
 - **AI:** Google Gemini via `@google/genai` (structured JSON output)
 
 ---
@@ -21,17 +21,20 @@ roadmap-service/
 │   ├── config/
 │   │   └── db.js                             # MongoDB connection helper
 │   ├── controllers/
-│   │   └── roadmapController.js              # createRoadmap, getRoadmap, getRoadmapHistory, updateRoadmapProgress
+│   │   └── roadmapController.js              # handleMilestoneFailure, getMilestoneAdaptations, updateAdaptationChecklist
 │   ├── middlewares/
 │   │   ├── verifyInternalAuth.js             # Timing-safe x-internal-secret check
 │   │   └── validateRoadmapRequest.js         # Request validation & requireUserId middleware
 │   ├── models/
-│   │   ├── Roadmap.js                        # Versioned roadmap schema + embedded progress + indexes
+│   │   ├── MilestoneAdaptation.js            # Versioned failed-milestone topics, alternative resources & checklist
+│   │   ├── Roadmap.js                        # Legacy full-roadmap schema (inactive)
 │   │   └── LearningResource.js               # Reserved for future curated/RAG resources
 │   ├── routes/
 │   │   └── roadmapRoutes.js                  # /api/roadmaps/* routes
 │   └── services/
-│       └── aiService.js                      # Gemini prompt/schema, deterministic validation, version archiving
+│       └── aiService.js                      # Gemini prompt/schema, URL & checklist sanitization, archiving
+├── test/
+│   └── milestoneAdaptation.test.js           # Unit tests (node --test)
 ├── documentation.md                          # Spring Boot Team Integration Guide (API Contract)
 ├── package.json
 └── .env
@@ -45,20 +48,21 @@ roadmap-service/
 PORT=3000
 MONGODB_URI=mongodb://localhost:27017/upskilling_roadmaps
 GEMINI_API_KEY=your_gemini_api_key
-GEMINI_MODEL=gemini-3.8-flash
-PROMPT_VERSION=roadmap-v1
+GEMINI_MODEL=gemini-2.5-flash
 INTERNAL_API_KEY=your_shared_internal_secret
 ```
 
 ---
 
-## Running Locally
+## Running Locally & Testing
 
 ```bash
 npm install
-npm run dev     # development with nodemon
+npm run dev                         # development with nodemon
 # or
-npm start       # production
+npm start                           # production
+
+node --test test/milestoneAdaptation.test.js   # run unit tests
 ```
 
 ---
@@ -69,9 +73,8 @@ All `/api/*` routes require `x-internal-secret: <INTERNAL_API_KEY>`.
 
 | Method | Path | Purpose |
 | :--- | :--- | :--- |
-| `POST` | `/api/roadmaps/generate` | Generate a new `ACTIVE` roadmap (idempotent on `{ userId, requestId }`) and archive previous `ACTIVE` versions. |
-| `GET` | `/api/roadmaps/me` | Fetch the latest `ACTIVE` roadmap for `userId` (optional `trackId` filter). |
-| `GET` | `/api/roadmaps/me/history` | Fetch all roadmap versions (`ACTIVE` and `ARCHIVED`) sorted newest first. |
-| `PATCH` | `/api/roadmaps/:roadmapId/progress` | Update a topic or step status (`NOT_STARTED`, `IN_PROGRESS`, `COMPLETED`) and recalculate `percentComplete`. |
+| `POST` | `/api/roadmaps/milestone-failed` | Generate a focused study plan, alternative conceptual resources, and checklist when a learner fails a milestone test (idempotent on `requestId` / `attemptId`). |
+| `GET` | `/api/roadmaps/adaptations/me` | Fetch the latest `ACTIVE` adaptation for `skillSlug`/`skillId`, or all `ACTIVE` adaptations for `userId`. |
+| `PATCH` | `/api/roadmaps/adaptations/:adaptationId/checklist` | Toggle a checklist item (`completed: true/false`) and recalculate `percentComplete`. |
 
-For full request/response schemas and integration rules for the Spring Boot gateway, see [documentation.md](./documentation.md).
+For full request/response schemas, sample payloads, and Spring Boot integration rules, see [documentation.md](./documentation.md).
