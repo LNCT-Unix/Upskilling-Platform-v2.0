@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import logo from '../../assets/octobyte-logo.jpeg';
 import heroFemale from '../../assets/hero-female.jpeg';
 import heroMale from '../../assets/hero-male.jpeg';
+
 // OctoByte Mascot Logo using image URL
 const OctoByteLogo = () => (
   <div className="flex items-center gap-3 select-none cursor-pointer">
@@ -14,6 +15,7 @@ const OctoByteLogo = () => (
     />
   </div>
 );
+
 // Dual Character Hero Illustration using image URL
 const HeroIllustration = () => (
   <div className="relative w-full max-w-[620px] aspect-[16/10] flex items-center justify-center">
@@ -40,11 +42,48 @@ const HeroIllustration = () => (
   </div>
 );
 
-
 export default function Landing() {
   const navigate = useNavigate();
+  const [activeSection, setActiveSection] = useState('home');
+
+  // Update active navigation link automatically on scroll
+  useEffect(() => {
+    const sections = ['home', 'how-it-works', 'features'];
+
+    const handleScroll = () => {
+      const scrollPosition = window.scrollY + 150; // Offset for sticky navbar
+
+      for (const sectionId of sections) {
+        const element = document.getElementById(sectionId);
+        if (element) {
+          const offsetTop = element.offsetTop;
+          const offsetHeight = element.offsetHeight;
+
+          if (
+            scrollPosition >= offsetTop &&
+            scrollPosition < offsetTop + offsetHeight
+          ) {
+            setActiveSection(sectionId);
+            break;
+          }
+        }
+      }
+    };
+
+    window.addEventListener('scroll', handleScroll);
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
+  // Helper function for dynamic link classes
+  const getNavLinkClass = (sectionId) => {
+    const isActive = activeSection === sectionId;
+    return isActive
+      ? 'text-[#7056ED] relative py-1 after:absolute after:bottom-0 after:left-0 after:w-full after:h-[2.5px] after:bg-[#7056ED] after:rounded-full transition-colors'
+      : 'text-slate-600 hover:text-[#7056ED] relative py-1 transition-colors';
+  };
+
   return (
-    <div className="min-h-screen bg-[#F7F8FC] text-slate-800 font-sans antialiased flex flex-col justify-between">
+    <div className="min-h-screen bg-[#F7F8FC] text-slate-800 font-sans antialiased flex flex-col justify-between scroll-smooth">
       
       <div>
         {/* ----------------- NAVBAR ----------------- */}
@@ -52,17 +91,31 @@ export default function Landing() {
           <div className="max-w-7xl mx-auto px-6 sm:px-10 h-20 flex items-center justify-between">
             
             {/* Logo */}
-            <OctoByteLogo />
+            <a href="#home" onClick={() => setActiveSection('home')}>
+              <OctoByteLogo />
+            </a>
 
             {/* Navigation links */}
             <nav className="hidden md:flex items-center gap-10 font-semibold text-sm">
-              <a href="#home" className="text-[#7056ED] relative py-1 after:absolute after:bottom-0 after:left-0 after:w-full after:h-[2.5px] after:bg-[#7056ED] after:rounded-full">
+              <a
+                href="#home"
+                onClick={() => setActiveSection('home')}
+                className={getNavLinkClass('home')}
+              >
                 Home
               </a>
-              <a href="#how-it-works" className="text-slate-600 hover:text-[#7056ED] transition-colors">
+              <a
+                href="#how-it-works"
+                onClick={() => setActiveSection('how-it-works')}
+                className={getNavLinkClass('how-it-works')}
+              >
                 How it works
               </a>
-              <a href="#features" className="text-slate-600 hover:text-[#7056ED] transition-colors">
+              <a
+                href="#features"
+                onClick={() => setActiveSection('features')}
+                className={getNavLinkClass('features')}
+              >
                 Features
               </a>
             </nav>
@@ -86,7 +139,7 @@ export default function Landing() {
         </header>
 
         {/* ----------------- HERO SECTION ----------------- */}
-        <section id="home" className="pt-12 pb-16 md:pt-16 md:pb-24 overflow-hidden">
+        <section id="home" className="pt-12 pb-16 md:pt-16 md:pb-24 overflow-hidden scroll-mt-20">
           <div className="max-w-7xl mx-auto px-6 sm:px-10">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
               
@@ -127,7 +180,7 @@ export default function Landing() {
         </section>
 
         {/* ----------------- HOW IT WORKS SECTION ----------------- */}
-        <section id="how-it-works" className="py-16">
+        <section id="how-it-works" className="py-16 scroll-mt-20">
           <div className="max-w-7xl mx-auto px-6 sm:px-10">
             
             <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 text-center mb-12 tracking-tight">
@@ -197,7 +250,7 @@ export default function Landing() {
         </section>
 
         {/* ----------------- FEATURES SECTION ----------------- */}
-        <section id="features" className="py-16 relative">
+        <section id="features" className="py-16 relative scroll-mt-20">
           <div className="max-w-7xl mx-auto px-6 sm:px-10">
             
             <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 text-center mb-12 tracking-tight">
@@ -282,8 +335,9 @@ export default function Landing() {
             {/* Centered Outline "Get started" button from image */}
             <div className="flex justify-center pb-12">
               <button
-              onClick={() => navigate("/login")}
-               className="border-2 border-[#7056ED] text-[#7056ED] hover:bg-[#7056ED] hover:text-white font-semibold text-sm px-10 py-3 rounded-full transition-all duration-200 bg-white/50 backdrop-blur-sm">
+                onClick={() => navigate("/login")}
+                className="border-2 border-[#7056ED] text-[#7056ED] hover:bg-[#7056ED] hover:text-white font-semibold text-sm px-10 py-3 rounded-full transition-all duration-200 bg-white/50 backdrop-blur-sm"
+              >
                 Get started
               </button>
             </div>
@@ -314,9 +368,9 @@ export default function Landing() {
             <div className="md:col-span-3 space-y-3">
               <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Navigation</h4>
               <ul className="space-y-2 text-xs text-slate-600 font-medium">
-                <li><a href="#home" className="hover:text-[#7056ED] transition-colors">Home</a></li>
-                <li><a href="#how-it-works" className="hover:text-[#7056ED] transition-colors">How it works</a></li>
-                <li><a href="#features" className="hover:text-[#7056ED] transition-colors">Features</a></li>
+                <li><a href="#home" onClick={() => setActiveSection('home')} className="hover:text-[#7056ED] transition-colors">Home</a></li>
+                <li><a href="#how-it-works" onClick={() => setActiveSection('how-it-works')} className="hover:text-[#7056ED] transition-colors">How it works</a></li>
+                <li><a href="#features" onClick={() => setActiveSection('features')} className="hover:text-[#7056ED] transition-colors">Features</a></li>
                 <li><button onClick={() => navigate('/login')} className="hover:text-[#7056ED] transition-colors text-left">Sign In</button></li>
               </ul>
             </div>

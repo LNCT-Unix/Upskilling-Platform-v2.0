@@ -123,7 +123,9 @@ export default function Assessment() {
     if (!answerResult) return;
 
     if (answerResult.next?.completed || stepData.questionNumber === stepData.totalQuestions) {
+      const finalScore = answerResult.next?.score ?? score;
       localStorage.setItem("assessment_completed", "true");
+      localStorage.setItem("last_test_score", String(finalScore));
       setScreen('result');
     } else {
       setStepData(answerResult.next);
@@ -148,87 +150,87 @@ export default function Assessment() {
   return (
     <div className="flex-1 flex items-center justify-center p-6">
       <div className="w-full max-w-xl">
-          {/* START SCREEN */}
-          {screen === 'start' && (
-            <div className={`${card} text-center`}>
-              {selectedSkillName && (
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-purple-50 px-3.5 py-1 text-xs font-semibold text-[#7056ED]">
-                  Skill Assessment Mode
+        {/* START SCREEN */}
+        {screen === 'start' && (
+          <div className={`${card} text-center`}>
+            {selectedSkillName && (
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-purple-50 px-3.5 py-1 text-xs font-semibold text-[#7056ED]">
+                Skill Assessment Mode
+              </div>
+            )}
+            <h1 className="text-3xl font-extrabold capitalize">
+              {selectedSkillName ? `${selectedSkillName} Quick Test` : `${track.replace(/-/g, ' ')} Assessment`}
+            </h1>
+            <p className="text-slate-600">
+              {selectedSkillName
+                ? `Evaluate your knowledge and verify your mastery in ${selectedSkillName}.`
+                : 'Correct = +1, Wrong = -1'}
+            </p>
+            {message && <p className="text-sm text-red-500">{message}</p>}
+            <button onClick={startTest} disabled={loading} className={button}>
+              {loading ? 'Starting...' : 'Start Test'}
+            </button>
+          </div>
+        )}
+
+        {/* TEST SCREEN */}
+        {screen === 'test' && question && (
+          <div className={card}>
+            <div className="flex justify-between text-sm font-bold">
+              <span className="text-slate-500">Question {stepData.questionNumber} of {stepData.totalQuestions}</span>
+              <span className="text-[#7056ED]">Score: {score}</span>
+            </div>
+
+            <h2 className="text-xl font-bold">{question.text}</h2>
+
+            <div className="space-y-3">
+              {question.options &&
+                Object.entries(question.options).map(([key, text]) => (
+                  <button
+                    key={key}
+                    disabled={selected !== null}
+                    onClick={() => chooseOption(key)}
+                    className={`w-full text-left p-4 rounded-xl border cursor-pointer ${optionStyle(key)}`}
+                  >
+                    <b>{key}.</b> {text}
+                  </button>
+                ))}
+            </div>
+
+            {answerResult && (
+              <>
+                <div className="p-4 rounded-xl bg-purple-50 text-sm">
+                  <p className="font-bold">{answerResult.correct ? '✅ Correct!' : '❌ Wrong!'}</p>
+                  <p className="text-slate-600 mt-1">{answerResult.explanation}</p>
                 </div>
-              )}
-              <h1 className="text-3xl font-extrabold capitalize">
-                {selectedSkillName ? `${selectedSkillName} Quick Test` : `${track.replace(/-/g, ' ')} Assessment`}
-              </h1>
-              <p className="text-slate-600">
-                {selectedSkillName
-                  ? `Evaluate your knowledge and verify your mastery in ${selectedSkillName}.`
-                  : 'Correct = +1, Wrong = -1'}
-              </p>
-              {message && <p className="text-sm text-red-500">{message}</p>}
-              <button onClick={startTest} disabled={loading} className={button}>
-                {loading ? 'Starting...' : 'Start Test'}
+                <button onClick={nextQuestion} className={button}>
+                  {stepData.questionNumber === stepData.totalQuestions ? 'Finish' : 'Next'}
+                </button>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* RESULT SCREEN */}
+        {screen === 'result' && (
+          <div className={`${card} text-center`}>
+            <h2 className="text-3xl font-extrabold">Your Results</h2>
+            <div className="text-5xl font-black text-[#7056ED] my-4">{score}</div>
+            <p className="text-slate-600 mb-6">Correct: {correct} | Wrong: {wrong}</p>
+            <div className="flex justify-center gap-3">
+              <button onClick={() => navigate('/roadmap')} className={button}>
+                View Roadmap
+              </button>
+              <button onClick={() => navigate('/dashboard')} className="px-7 py-2.5 rounded-full bg-slate-100 font-semibold text-sm cursor-pointer hover:bg-slate-200">
+                Dashboard
+              </button>
+              <button onClick={() => navigate('/skills')} className="px-7 py-2.5 rounded-full bg-slate-100 font-semibold text-sm cursor-pointer hover:bg-slate-200">
+                Skill Graph
               </button>
             </div>
-          )}
-
-          {/* TEST SCREEN */}
-          {screen === 'test' && question && (
-            <div className={card}>
-              <div className="flex justify-between text-sm font-bold">
-                <span className="text-slate-500">Question {stepData.questionNumber} of {stepData.totalQuestions}</span>
-                <span className="text-[#7056ED]">Score: {score}</span>
-              </div>
-
-              <h2 className="text-xl font-bold">{question.text}</h2>
-
-              <div className="space-y-3">
-                {question.options &&
-                  Object.entries(question.options).map(([key, text]) => (
-                    <button
-                      key={key}
-                      disabled={selected !== null}
-                      onClick={() => chooseOption(key)}
-                      className={`w-full text-left p-4 rounded-xl border cursor-pointer ${optionStyle(key)}`}
-                    >
-                      <b>{key}.</b> {text}
-                    </button>
-                  ))}
-              </div>
-
-              {answerResult && (
-                <>
-                  <div className="p-4 rounded-xl bg-purple-50 text-sm">
-                    <p className="font-bold">{answerResult.correct ? '✅ Correct!' : '❌ Wrong!'}</p>
-                    <p className="text-slate-600 mt-1">{answerResult.explanation}</p>
-                  </div>
-                  <button onClick={nextQuestion} className={button}>
-                    {stepData.questionNumber === stepData.totalQuestions ? 'Finish' : 'Next'}
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-
-          {/* RESULT SCREEN */}
-          {screen === 'result' && (
-            <div className={`${card} text-center`}>
-              <h2 className="text-3xl font-extrabold">Your Results</h2>
-              <div className="text-5xl font-black text-[#7056ED] my-4">{score}</div>
-              <p className="text-slate-600 mb-6">Correct: {correct} | Wrong: {wrong}</p>
-              <div className="flex justify-center gap-3">
-                <button onClick={() => navigate('/roadmap')} className={button}>
-                  View Roadmap
-                </button>
-                <button onClick={() => navigate('/dashboard')} className="px-7 py-2.5 rounded-full bg-slate-100 font-semibold text-sm cursor-pointer hover:bg-slate-200">
-                  Dashboard
-                </button>
-                <button onClick={() => navigate('/skills')} className="px-7 py-2.5 rounded-full bg-slate-100 font-semibold text-sm cursor-pointer hover:bg-slate-200">
-                  Skill Graph
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
+    </div>
   );
 }
