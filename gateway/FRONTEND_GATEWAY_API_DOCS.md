@@ -56,10 +56,19 @@ When any DAG/dependency/validation or standard business exception occurs, the se
 | `GET` | `/api/dependencies/skills/{skillId}/prerequisites` | **Yes** | Any Authenticated | Fetch prerequisites of a specific skill |
 | `POST` | `/api/dependencies` | **Yes** | `ADMIN` only | Create a new directed skill dependency edge |
 | `DELETE` | `/api/dependencies/{dependencyId}` | **Yes** | `ADMIN` only | Delete an existing skill dependency edge |
-| `POST` | `/api/roadmaps/generate` | **Yes** | Any Authenticated | Generate personalized AI roadmap after assessment |
-| `GET` | `/api/roadmaps/me` | **Yes** | Any Authenticated | Fetch active personalized roadmap for user |
-| `GET` | `/api/roadmaps/me/history` | **Yes** | Any Authenticated | Fetch all roadmap versions (active & archived) |
-| `PATCH` | `/api/roadmaps/{roadmapId}/progress` | **Yes** | Any Authenticated | Update topic/step progress on a roadmap |
+| `GET` | `/api/roadmaps/skills/{skillId}` | No | Any | Get static skill roadmap & nodes for a skill |
+| `GET` | `/api/roadmaps/nodes/{nodeId}` | No | Any | Get details of a single skill roadmap node |
+| `GET` | `/api/roadmap` | **Yes** | Any Authenticated | Get full static roadmap structure (categories, steps, topics) |
+| `GET` | `/api/roadmap/progress` | **Yes** | Any Authenticated | Get user's completed static roadmap topic keys |
+| `PUT` | `/api/roadmap/progress/{topicKey}` | **Yes** | Any Authenticated | Mark a static roadmap topic done or not done |
+| `GET` | `/api/roadmap/topics/{topicKey}/resources` | **Yes** | Any Authenticated | Get curated learning resources for a topic |
+| `POST` | `/api/milestones/start` | **Yes** | Any Authenticated | Start or resume an 8-question skill milestone test |
+| `GET` | `/api/milestones/{attemptId}` | **Yes** | Any Authenticated | Fetch milestone test questions & saved answers |
+| `PATCH` | `/api/milestones/{attemptId}/answers/{questionId}` | **Yes** | Any Authenticated | Save an answer (`A`/`B`/`C`/`D`) during a milestone attempt |
+| `POST` | `/api/milestones/{attemptId}/submit` | **Yes** | Any Authenticated | Grade milestone attempt (auto-generates revision plan if failed) |
+| `POST` | `/api/revision-roadmaps/milestone-failed` | **Yes** | Any Authenticated | Generate or idempotently fetch AI revision plan for a failed milestone |
+| `GET` | `/api/revision-roadmaps/me` | **Yes** | Any Authenticated | Fetch user's AI milestone-failure revision adaptations |
+| `PATCH` | `/api/revision-roadmaps/{adaptationId}/checklist` | **Yes** | Any Authenticated | Toggle a checklist item and recalculate `percentComplete` |
 
 ---
 
@@ -726,234 +735,335 @@ export async function removeSkillDependency(dependencyId: string): Promise<void>
 
 ---
 
-### 3.7. Personalized AI Roadmaps (Node.js Service Integration)
+### 3.7. Static Roadmap Page (`/api/roadmap` & `/api/roadmaps`)
 
-These endpoints provide access to the Gemini-powered personalized roadmap microservice, proxied securely through the Spring Boot Gateway.
-- **Frontend responsibility**: Always call the Gateway (`/api/roadmaps/**`) with the learner's `Authorization: Bearer <JWT>`.
-- **Gateway responsibility**: Authenticates the user, retrieves their verified PostgreSQL `userId`, compiles their latest diagnostic assessment attempt, graded question results, skill masteries, and DAG dependencies, and securely requests Gemini roadmap generation.
-- **Microservice responsibility**: Runs Gemini AI prompts, manages versioning (`ACTIVE` vs `ARCHIVED`), stores documents in MongoDB, and recalculates step statuses and `percentComplete`.
+These endpoints serve the PostgreSQL-backed learning roadmap curriculum, topic completion tracking, and curated resources.
+
+#### 3.7.1. Get Roadmap Structure
+#### `GET /api/roadmap`
+- **Authentication**: Required (`Bearer <JWT>`)
+- **Success Response**: `200 OK`
+  ```json
+  {
+    "categories": [
+      {
+        "id": 1,
+        "title": "Programming Fundamentals",
+        "steps": [
+          {
+            "id": 1,
+            "title": "Variables and Data Types",
+            "topics": [
+              {
+                "id": "1-0",
+                "name": "Primitives",
+                "points": ["int", "double", "boolean", "char"]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+  ```
+
+#### 3.7.2. Get User's Completed Topics
+#### `GET /api/roadmap/progress`
+- **Authentication**: Required (`Bearer <JWT>`)
+- **Success Response**: `200 OK`
+  ```json
+  {
+    "completed": ["1-0", "1-1"]
+  }
+  ```
+
+#### 3.7.3. Mark Topic Done / Not Done
+#### `PUT /api/roadmap/progress/{topicKey}`
+- **Authentication**: Required (`Bearer <JWT>`)
+- **Request Body**:
+  ```json
+  {
+    "done": true
+  }
+  ```
+- **Success Response**: `200 OK` — returns updated `{ "completed": [...] }`.
+
+#### 3.7.4. Get Topic Resources
+#### `GET /api/roadmap/topics/{topicKey}/resources?type={type}`
+- **Authentication**: Required (`Bearer <JWT>`)
+- **Query Parameters**:
+  - `type` *(optional)*: `"all"` (default), `"videos"` (or `"video"`, `"youtube"`), `"docs"` (or `"doc"`, `"documentation"`), `"courses"` (or `"course"`, `"online_resource"`).
+- **Success Response**: `200 OK`
+  ```json
+  [
+    {
+      "title": "Oracle Java Primitive Data Types",
+      "url": "https://docs.oracle.com/javase/tutorial/java/nutsandbolts/datatypes.html"
+    }
+  ]
+  ```
 
 ---
 
-#### 3.7.1. Generate Personalized Roadmap
-#### `POST /api/roadmaps/generate`
-Triggered when the user completes their diagnostic assessment and clicks **"Generate My Roadmap"**.
+### 3.8. Skill Milestone Tests (`/api/milestones`)
 
+Each skill has an 8-question milestone test (`PASS_SCORE_THRESHOLD = 6` out of `8`).
+- Passing (`score >= 6`) unlocks/updates the skill in `user_skill_mastery`.
+- Failing (`score < 6`) automatically triggers `roadmap-service` in the background/request flow to generate a targeted conceptual recovery plan (`MilestoneAdaptation`).
+
+#### 3.8.1. Start or Resume a Milestone Test
+#### `POST /api/milestones/start`
 - **Authentication**: Required (`Bearer <JWT>`)
-- **Headers**:
-  ```http
-  Authorization: Bearer <token>
-  Content-Type: application/json
-  ```
-- **Request Body** (optional parameters to customize prompt):
+- **Request Body** (supply `skillSlug`, `skillId`, or `nodeId`):
   ```json
   {
-    "trackSlug": "backend-development",
-    "targetRole": "Backend Engineer",
-    "studyHoursPerWeek": 15,
-    "requestId": "req_attempt_12345"
+    "skillSlug": "variables-data-types"
   }
   ```
-  *(All body fields are optional. If omitted, the backend defaults to the user's latest completed assessment track and standard study pace).*
+- **Success Response**: `200 OK`
+  ```json
+  {
+    "attemptId": "e88e4f06-71e6-4ad5-9b36-7e37524ad636",
+    "skillId": "e11c507f-eb23-4419-8b74-566de3f89d0b",
+    "skillSlug": "variables-data-types",
+    "skillName": "Variables and Data Types",
+    "nodeId": null,
+    "attemptNumber": 1,
+    "totalQuestions": 8,
+    "status": "IN_PROGRESS"
+  }
+  ```
 
-- **Success Response**: `200 OK` (idempotent repeat) or `201 Created` (new roadmap)
+#### 3.8.2. Get Milestone Questions
+#### `GET /api/milestones/{attemptId}`
+- **Authentication**: Required (`Bearer <JWT>`)
+- **Success Response**: `200 OK`
+  ```json
+  {
+    "attemptId": "e88e4f06-71e6-4ad5-9b36-7e37524ad636",
+    "status": "IN_PROGRESS",
+    "totalQuestions": 8,
+    "questions": [
+      {
+        "questionId": "11111111-2222-3333-4444-555555555555",
+        "questionOrder": 1,
+        "questionText": "What is the result of byte b = 1; b = b + 1;?",
+        "options": {
+          "A": "2",
+          "B": "Compile-time error",
+          "C": "Runtime exception",
+          "D": "1"
+        },
+        "selectedAnswer": null
+      }
+    ]
+  }
+  ```
+
+#### 3.8.3. Save Answer
+#### `PATCH /api/milestones/{attemptId}/answers/{questionId}`
+- **Authentication**: Required (`Bearer <JWT>`)
+- **Request Body** (`selectedAnswer` must match `^[A-Da-d]$`):
+  ```json
+  {
+    "selectedAnswer": "B"
+  }
+  ```
+- **Success Response**: `200 OK`
+  ```json
+  {
+    "attemptId": "e88e4f06-71e6-4ad5-9b36-7e37524ad636",
+    "questionId": "11111111-2222-3333-4444-555555555555",
+    "selectedAnswer": "B",
+    "saved": true
+  }
+  ```
+
+#### 3.8.4. Submit Milestone Attempt
+#### `POST /api/milestones/{attemptId}/submit`
+- **Authentication**: Required (`Bearer <JWT>`)
+- **Success Response**: `200 OK`
+  ```json
+  {
+    "attemptId": "e88e4f06-71e6-4ad5-9b36-7e37524ad636",
+    "status": "COMPLETED",
+    "totalQuestions": 8,
+    "correctAnswers": 4,
+    "incorrectAnswers": 4,
+    "score": 4,
+    "passed": false
+  }
+  ```
+  *(Note: When `passed` is `false`, the gateway automatically triggers `roadmap-service` to generate and store an `ACTIVE` revision plan in MongoDB. Generation errors are isolated so the milestone submission still returns `200 OK`.)*
+
+---
+
+### 3.9. Adaptive Revision Roadmaps (`/api/revision-roadmaps`, Node.js Service Integration)
+
+These endpoints expose the Gemini-powered **milestone-failure recovery plans** stored in MongoDB by `roadmap-service`, proxied securely through the Spring Boot Gateway.
+- **Frontend responsibility**: Always call the Gateway (`/api/revision-roadmaps/**`) with `Authorization: Bearer <JWT>`. Never call port `3000` directly.
+- **Gateway responsibility**: Validates the JWT, resolves the authenticated `userId`, enriches failed attempts with wrong questions and existing static topic/URL exclusions from PostgreSQL, and forwards `x-internal-secret` to `roadmap-service`.
+
+---
+
+#### 3.9.1. Generate or Fetch Revision Plan for a Failed Milestone
+#### `POST /api/revision-roadmaps/milestone-failed`
+Explicitly generates (or idempotently returns if already generated for that `attemptId` / `requestId`) a targeted recovery plan for a failed milestone attempt.
+
+- **Authentication**: Required (`Bearer <JWT>`)
+- **Request Body** (provide `attemptId`, `skillId`, or `skillSlug`; `requestId` is optional for client idempotency):
+  ```json
+  {
+    "attemptId": "e88e4f06-71e6-4ad5-9b36-7e37524ad636",
+    "requestId": "req-milestone-fail-001"
+  }
+  ```
+- **Success Response**: `201 Created` (newly generated) or `200 OK` (idempotent repeat for existing `attemptId` / `requestId`)
   ```json
   {
     "success": true,
     "data": {
-      "_id": "67451a9f1a2b3c4d5e6f7a8b",
-      "userId": "9a123456-789a-bcde-f012-3456789abcde",
-      "trackId": "c8b1897a-966c-48be-8b2f-76348398cdb0",
-      "version": 1,
+      "_id": "6b0dc7aeab0bf3e7e6a8e845",
+      "userId": "ca2b1a36-ad4f-445e-87bf-c760b2a2d8a3",
+      "skillId": "e11c507f-eb23-4419-8b74-566de3f89d0b",
+      "skillSlug": "loops",
+      "skillName": "Loops",
+      "attemptId": "e88e4f06-71e6-4ad5-9b36-7e37524ad636",
+      "requestId": null,
+      "score": 0,
+      "totalQuestions": 8,
       "status": "ACTIVE",
-      "targetRole": "Backend Engineer",
-      "studyHoursPerWeek": 15,
-      "estimatedWeeks": 8,
       "percentComplete": 0,
-      "steps": [
+      "summary": "Targeted diagnostic summary of weak concepts...",
+      "topics": [
         {
-          "stepId": "step-1",
-          "title": "Core Java & Fundamentals",
-          "description": "Master primitive types, control flows, and OOP principles",
-          "order": 1,
-          "status": "NOT_STARTED",
-          "topics": [
+          "topicId": "topic-1",
+          "name": "For vs While vs Do-While Semantics",
+          "reason": "Reinforce loop termination and entry conditions.",
+          "keyPoints": [
+            "do-while executes the body at least once before evaluating the condition."
+          ],
+          "resources": [
             {
-              "topicId": "topic-1",
-              "title": "Data Types and Memory Allocation",
-              "description": "Understand primitive vs reference types and stack/heap memory",
-              "order": 1,
-              "status": "NOT_STARTED"
-            },
-            {
-              "topicId": "topic-2",
-              "title": "OOP: Encapsulation & Inheritance",
-              "description": "Implementing access modifiers and class hierarchies",
-              "order": 2,
-              "status": "NOT_STARTED"
+              "title": "Java Loops Guide",
+              "url": "https://docs.oracle.com/javase/tutorial/java/nutsandbolts/for.html",
+              "type": "documentation",
+              "platform": "Oracle Docs",
+              "description": "Official guide on for and enhanced for loops."
             }
           ]
         }
       ],
-      "createdAt": "2026-11-27T14:30:00.000Z",
-      "updatedAt": "2026-11-27T14:30:00.000Z"
+      "checklist": [
+        {
+          "itemId": "check-1",
+          "topicId": "topic-1",
+          "task": "Trace a do-while loop where the initial condition is false.",
+          "completed": false
+        }
+      ],
+      "generation": {
+        "model": "gemini-3.8-flash",
+        "promptVersion": "milestone-adaptation-v1",
+        "createdAt": "2026-11-30T18:59:50.000Z"
+      },
+      "createdAt": "2026-11-30T18:59:50.000Z",
+      "updatedAt": "2026-11-30T18:59:50.000Z"
     }
   }
   ```
 
 - **Example Fetch**:
   ```typescript
-  export async function generatePersonalizedRoadmap(token: string, options?: {
-    trackSlug?: string;
-    targetRole?: string;
-    studyHoursPerWeek?: number;
-    requestId?: string;
-  }) {
-    const res = await fetch('http://localhost:8080/api/roadmaps/generate', {
+  export async function generateRevisionRoadmap(
+    token: string,
+    payload: { attemptId?: string; skillId?: string; skillSlug?: string; requestId?: string }
+  ) {
+    const res = await fetch('http://localhost:8080/api/revision-roadmaps/milestone-failed', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${token}`
       },
-      body: JSON.stringify(options || {})
+      body: JSON.stringify(payload)
     });
-    if (!res.ok) throw new Error(`Generation failed: ${res.status}`);
+    if (!res.ok) throw new Error(`Revision generation failed: ${res.status}`);
     return res.json();
   }
   ```
 
 ---
 
-#### 3.7.2. Get Current Active Roadmap
-#### `GET /api/roadmaps/me?trackId={trackId}`
-Retrieves the logged-in user's latest `ACTIVE` personalized roadmap.
+#### 3.9.2. Get My Revision Roadmaps
+#### `GET /api/revision-roadmaps/me`
+Retrieves the authenticated user's milestone-failure adaptations.
 
 - **Authentication**: Required (`Bearer <JWT>`)
-- **Query Parameters**:
-  - `trackId` *(optional)*: Filter roadmap by track ID.
-- **Success Response**: `200 OK`
-  ```json
-  {
-    "success": true,
-    "data": {
-      "_id": "67451a9f1a2b3c4d5e6f7a8b",
-      "userId": "9a123456-789a-bcde-f012-3456789abcde",
-      "status": "ACTIVE",
-      "version": 1,
-      "targetRole": "Backend Engineer",
-      "percentComplete": 25,
-      "steps": [...]
-    }
-  }
-  ```
-- **Error Response**: `404 Not Found` if no active roadmap exists yet for the user.
-  ```json
-  {
-    "success": false,
-    "message": "No active Roadmap found"
-  }
-  ```
+- **Query Parameters** (all optional):
+  - `skillSlug`: Returns a **single object** in `data` (latest matching adaptation), or `404` if none exists.
+  - `skillId`: Returns a **single object** in `data`, or `404` if none exists.
+  - `includeArchived`: `"true"` to include `ARCHIVED` adaptations alongside `ACTIVE` ones (default filters to `ACTIVE` only).
+  - When neither `skillSlug` nor `skillId` is supplied, `data` is an **array** (`[]` if none exist).
 
 - **Example Fetch**:
   ```typescript
-  export async function getMyActiveRoadmap(token: string, trackId?: string) {
-    const query = trackId ? `?trackId=${encodeURIComponent(trackId)}` : '';
-    const res = await fetch(`http://localhost:8080/api/roadmaps/me${query}`, {
+  export async function getMyRevisionRoadmaps(
+    token: string,
+    params?: { skillSlug?: string; skillId?: string; includeArchived?: boolean }
+  ) {
+    const search = new URLSearchParams();
+    if (params?.skillSlug) search.set('skillSlug', params.skillSlug);
+    if (params?.skillId) search.set('skillId', params.skillId);
+    if (params?.includeArchived) search.set('includeArchived', 'true');
+    const qs = search.toString() ? `?${search.toString()}` : '';
+
+    const res = await fetch(`http://localhost:8080/api/revision-roadmaps/me${qs}`, {
       method: 'GET',
       headers: {
         'Authorization': `Bearer ${token}`
       }
     });
     if (res.status === 404) return null;
-    if (!res.ok) throw new Error(`Failed to load roadmap: ${res.status}`);
+    if (!res.ok) throw new Error(`Failed to load revision roadmaps: ${res.status}`);
     return res.json();
   }
   ```
 
 ---
 
-#### 3.7.3. Get Roadmap Version History
-#### `GET /api/roadmaps/me/history?trackId={trackId}`
-Retrieves all historical roadmap iterations (`ACTIVE` and `ARCHIVED`) generated for the user, sorted newest first (`version: -1`).
-
-- **Authentication**: Required (`Bearer <JWT>`)
-- **Query Parameters**:
-  - `trackId` *(optional)*: Filter versions by track ID.
-- **Success Response**: `200 OK`
-  ```json
-  {
-    "success": true,
-    "data": [
-      {
-        "_id": "67451a9f1a2b3c4d5e6f7a8b",
-        "version": 2,
-        "status": "ACTIVE",
-        "percentComplete": 40,
-        "createdAt": "2026-11-27T15:00:00.000Z"
-      },
-      {
-        "_id": "67400e8c1a2b3c4d5e6f111a",
-        "version": 1,
-        "status": "ARCHIVED",
-        "percentComplete": 100,
-        "createdAt": "2026-11-20T10:00:00.000Z"
-      }
-    ]
-  }
-  ```
-
----
-
-#### 3.7.4. Update Roadmap Progress
-#### `PATCH /api/roadmaps/{roadmapId}/progress`
-Updates the status of a specific step or topic within the user's roadmap. The backend automatically recalculates:
-1. The parent step status (`COMPLETED` if all topics completed, `IN_PROGRESS` if partially done, `NOT_STARTED` if none started).
-2. The overall roadmap `percentComplete` (0 - 100%).
+#### 3.9.3. Toggle Revision Checklist Item
+#### `PATCH /api/revision-roadmaps/{adaptationId}/checklist`
+Marks a remediation checklist item completed or incomplete and recalculates `percentComplete` (`0`–`100`).
 
 - **Authentication**: Required (`Bearer <JWT>`)
 - **Path Variable**:
-  - `roadmapId`: The MongoDB `_id` of the roadmap.
+  - `adaptationId`: MongoDB `_id` (24-char ObjectId) of the `MilestoneAdaptation`.
 - **Request Body**:
   ```json
   {
-    "stepId": "step-1",
-    "topicId": "topic-1",
-    "status": "COMPLETED"
+    "itemId": "check-1",
+    "completed": true
   }
   ```
-  *Allowed `status` values*: `"NOT_STARTED"`, `"IN_PROGRESS"`, `"COMPLETED"`.
-  *Note*: If `topicId` is omitted, `stepId` status is updated directly.
-
-- **Success Response**: `200 OK`
-  ```json
-  {
-    "success": true,
-    "data": {
-      "_id": "67451a9f1a2b3c4d5e6f7a8b",
-      "percentComplete": 50,
-      "steps": [...]
-    }
-  }
-  ```
+- **Success Response**: `200 OK` — returns `{ "success": true, "data": { ...updated adaptation with new percentComplete... } }`.
 
 - **Example Fetch**:
   ```typescript
-  export async function updateRoadmapProgress(
+  export async function updateRevisionChecklistItem(
     token: string,
-    roadmapId: string,
-    stepId: string,
-    topicId: string,
-    status: 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED'
+    adaptationId: string,
+    itemId: string,
+    completed: boolean
   ) {
-    const res = await fetch(`http://localhost:8080/api/roadmaps/${roadmapId}/progress`, {
+    const res = await fetch(`http://localhost:8080/api/revision-roadmaps/${adaptationId}/checklist`, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${token}`
       },
-      body: JSON.stringify({ stepId, topicId, status })
+      body: JSON.stringify({ itemId, completed })
     });
-    if (!res.ok) throw new Error(`Progress update failed: ${res.status}`);
+    if (!res.ok) throw new Error(`Checklist update failed: ${res.status}`);
     return res.json();
   }
   ```
@@ -1042,4 +1152,5 @@ const nextStep = await apiClient<AnswerResultResponse>(`/api/tracks/backend-deve
 | `404 Not Found` | Resource doesn't exist | Skill ID or Track ID not found in database |
 | `409 Conflict` | Conflict with current state | Circular dependency creation |
 | `500 Server Error` | Unhandled backend exception | Database connection error |
+| `502 Bad Gateway` | Upstream AI / `roadmap-service` failure | `roadmap-service` unreachable, timed out, or Gemini failed |
 

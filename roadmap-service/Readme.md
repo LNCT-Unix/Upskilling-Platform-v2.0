@@ -26,9 +26,7 @@ roadmap-service/
 │   │   ├── verifyInternalAuth.js             # Timing-safe x-internal-secret check
 │   │   └── validateRoadmapRequest.js         # Request validation & requireUserId middleware
 │   ├── models/
-│   │   ├── MilestoneAdaptation.js            # Versioned failed-milestone topics, alternative resources & checklist
-│   │   ├── Roadmap.js                        # Legacy full-roadmap schema (inactive)
-│   │   └── LearningResource.js               # Reserved for future curated/RAG resources
+│   │   └── MilestoneAdaptation.js            # Versioned failed-milestone topics, alternative resources & checklist
 │   ├── routes/
 │   │   └── roadmapRoutes.js                  # /api/roadmaps/* routes
 │   └── services/
