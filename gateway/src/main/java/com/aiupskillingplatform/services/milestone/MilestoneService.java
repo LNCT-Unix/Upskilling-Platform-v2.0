@@ -3,6 +3,7 @@ package com.aiupskillingplatform.services.milestone;
 import com.aiupskillingplatform.dto.milestone.*;
 import com.aiupskillingplatform.entities.*;
 import com.aiupskillingplatform.repositories.*;
+import com.aiupskillingplatform.services.roadmap.RevisionRoadmapsService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -33,6 +34,7 @@ public class MilestoneService {
     private final RoadmapNodeRepository roadmapNodeRepository;
     private final UserSkillMasteryRepository masteryRepository;
     private final UserRepository userRepository;
+    private final RevisionRoadmapsService revisionRoadmapsService;
 
     @Autowired
     public MilestoneService(
@@ -43,7 +45,8 @@ public class MilestoneService {
             SkillRoadmapRepository skillRoadmapRepository,
             RoadmapNodeRepository roadmapNodeRepository,
             UserSkillMasteryRepository masteryRepository,
-            UserRepository userRepository
+            UserRepository userRepository,
+            RevisionRoadmapsService revisionRoadmapsService
     ) {
         this.milestoneQuestionRepository = milestoneQuestionRepository;
         this.attemptRepository = attemptRepository;
@@ -53,6 +56,7 @@ public class MilestoneService {
         this.roadmapNodeRepository = roadmapNodeRepository;
         this.masteryRepository = masteryRepository;
         this.userRepository = userRepository;
+        this.revisionRoadmapsService = revisionRoadmapsService;
     }
 
     /**
@@ -310,6 +314,8 @@ public class MilestoneService {
 
         if (passed) {
             updateSkillMasteryOnPass(user, attempt.getSkill(), score, total);
+        } else {
+            revisionRoadmapsService.generateOnMilestoneFailure(user, attempt, attemptQuestions, score, total);
         }
 
         log.info("User {} submitted milestone attempt {} for skill {}. Score: {}/{}, Passed: {}",

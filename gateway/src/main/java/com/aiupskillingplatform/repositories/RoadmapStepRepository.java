@@ -12,4 +12,6 @@ public interface RoadmapStepRepository extends JpaRepository<RoadmapStep, Intege
     List<RoadmapStep> findByCategoryIdOrderByOrderAsc(Integer categoryId);
 
     List<RoadmapStep> findAllByOrderByIdAsc();
+
+    java.util.Optional<RoadmapStep> findFirstByTitleIgnoreCase(String title);
 }

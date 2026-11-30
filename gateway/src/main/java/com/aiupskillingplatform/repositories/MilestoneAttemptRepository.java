@@ -19,4 +19,6 @@ public interface MilestoneAttemptRepository extends JpaRepository<MilestoneAttem
     Optional<Integer> findMaxAttemptNumberByUserIdAndSkillId(@Param("userId") UUID userId, @Param("skillId") UUID skillId);
 
     List<MilestoneAttempt> findByUserIdAndSkillIdOrderByStartedAtDesc(UUID userId, UUID skillId);
+
+    Optional<MilestoneAttempt> findTopByUserIdAndSkillIdAndStatusOrderByCompletedAtDesc(UUID userId, UUID skillId, String status);
 }

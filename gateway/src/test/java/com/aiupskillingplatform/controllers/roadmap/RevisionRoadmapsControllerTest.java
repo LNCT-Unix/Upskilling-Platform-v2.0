@@ -1,10 +1,10 @@
 package com.aiupskillingplatform.controllers.roadmap;
 
-import com.aiupskillingplatform.dto.roadmap.personalized.UpdateRoadmapProgressRequestDTO;
-import com.aiupskillingplatform.dto.roadmap.personalized.UserGenerateRoadmapRequestDTO;
+import com.aiupskillingplatform.dto.revisionroadmaps.GenerateRevisionRoadmapRequest;
+import com.aiupskillingplatform.dto.revisionroadmaps.UpdateRevisionChecklistRequest;
 import com.aiupskillingplatform.entities.User;
 import com.aiupskillingplatform.repositories.UserRepository;
-import com.aiupskillingplatform.services.roadmap.RoadmapIntegrationService;
+import com.aiupskillingplatform.services.roadmap.RevisionRoadmapsService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -26,7 +26,6 @@ import org.springframework.web.bind.support.WebDataBinderFactory;
 import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.method.support.ModelAndViewContainer;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.security.Principal;
 import java.util.List;
@@ -39,23 +38,24 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @ExtendWith(MockitoExtension.class)
-class RoadmapIntegrationControllerTest {
+class RevisionRoadmapsControllerTest {
 
     private MockMvc mockMvc;
 
     private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
 
     @Mock
-    private RoadmapIntegrationService roadmapIntegrationService;
+    private RevisionRoadmapsService revisionRoadmapsService;
 
     @Mock
     private UserRepository userRepository;
 
     @InjectMocks
-    private RoadmapIntegrationController controller;
+    private RevisionRoadmapsController controller;
 
     private User testUser;
     private Authentication testAuth;
@@ -77,6 +77,7 @@ class RoadmapIntegrationControllerTest {
         };
 
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new RoadmapExceptionHandler())
                 .setCustomArgumentResolvers(authResolver)
                 .build();
 
@@ -93,98 +94,95 @@ class RoadmapIntegrationControllerTest {
     }
 
     @Test
-    @DisplayName("POST /api/roadmaps/generate - Unauthenticated returns 401")
-    void generateRoadmap_Unauthenticated_Returns401() throws Exception {
-        mockMvc.perform(post("/api/roadmaps/generate")
+    @DisplayName("POST /api/revision-roadmaps/milestone-failed - Unauthenticated returns 401")
+    void generateRevisionRoadmap_Unauthenticated_Returns401() throws Exception {
+        mockMvc.perform(post("/api/revision-roadmaps/milestone-failed")
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isUnauthorized());
     }
 
     @Test
-    @DisplayName("POST /api/roadmaps/generate - Authenticated returns 200 or 201 with generated roadmap")
-    void generateRoadmap_Authenticated_Success() throws Exception {
+    @DisplayName("POST /api/revision-roadmaps/milestone-failed - Authenticated returns 201 adaptation")
+    void generateRevisionRoadmap_Authenticated_Returns201() throws Exception {
         when(userRepository.findByEmail("developer@example.com")).thenReturn(Optional.of(testUser));
 
-        String mockResponseBody = "{\"success\":true,\"data\":{\"userId\":\"" + testUser.getId() + "\",\"title\":\"Backend Path\"}}";
-        when(roadmapIntegrationService.generateRoadmap(eq(testUser), any())).thenReturn(
-                ResponseEntity.ok(mockResponseBody)
-        );
+        String mockResponseBody = "{\"success\":true,\"data\":{\"_id\":\"692b1e4c9f8a1234567890ab\",\"status\":\"ACTIVE\"}}";
+        when(revisionRoadmapsService.generateForFailedAttempt(eq(testUser), any()))
+                .thenReturn(ResponseEntity.status(HttpStatus.CREATED).body(mockResponseBody));
 
-        UserGenerateRoadmapRequestDTO request = new UserGenerateRoadmapRequestDTO();
-        request.setTargetRole("Backend Engineer");
-        request.setStudyHoursPerWeek(15);
+        GenerateRevisionRoadmapRequest req = GenerateRevisionRoadmapRequest.builder()
+                .skillSlug("spring-framework-ioc")
+                .requestId("req-1")
+                .build();
 
-        mockMvc.perform(post("/api/roadmaps/generate")
+        mockMvc.perform(post("/api/revision-roadmaps/milestone-failed")
                         .principal(testAuth)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isOk())
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isCreated())
                 .andExpect(content().json(mockResponseBody));
     }
 
     @Test
-    @DisplayName("GET /api/roadmaps/me - Unauthenticated returns 401")
-    void getActiveRoadmap_Unauthenticated_Returns401() throws Exception {
-        mockMvc.perform(get("/api/roadmaps/me"))
+    @DisplayName("GET /api/revision-roadmaps/me - Unauthenticated returns 401")
+    void getMyRevisionRoadmaps_Unauthenticated_Returns401() throws Exception {
+        mockMvc.perform(get("/api/revision-roadmaps/me"))
                 .andExpect(status().isUnauthorized());
     }
 
     @Test
-    @DisplayName("GET /api/roadmaps/me - Authenticated returns 200 with active roadmap")
-    void getActiveRoadmap_Authenticated_Success() throws Exception {
+    @DisplayName("GET /api/revision-roadmaps/me - Authenticated forwards filters and returns 200")
+    void getMyRevisionRoadmaps_Authenticated_Returns200() throws Exception {
         when(userRepository.findByEmail("developer@example.com")).thenReturn(Optional.of(testUser));
 
-        String mockResponseBody = "{\"success\":true,\"data\":{\"status\":\"ACTIVE\",\"version\":1}}";
-        when(roadmapIntegrationService.getActiveRoadmap(eq(testUser.getId()), eq("track-1"))).thenReturn(
-                ResponseEntity.ok(mockResponseBody)
-        );
+        String mockResponseBody = "{\"success\":true,\"data\":{\"skillSlug\":\"spring-framework-ioc\",\"status\":\"ACTIVE\"}}";
+        when(revisionRoadmapsService.getMyRevisionRoadmaps(
+                eq(testUser.getId()), eq("spring-framework-ioc"), eq(null), eq(true)))
+                .thenReturn(ResponseEntity.ok(mockResponseBody));
 
-        mockMvc.perform(get("/api/roadmaps/me")
+        mockMvc.perform(get("/api/revision-roadmaps/me")
                         .principal(testAuth)
-                        .param("trackId", "track-1"))
+                        .param("skillSlug", "spring-framework-ioc")
+                        .param("includeArchived", "true"))
                 .andExpect(status().isOk())
                 .andExpect(content().json(mockResponseBody));
     }
 
     @Test
-    @DisplayName("GET /api/roadmaps/me/history - Authenticated returns 200 with versions")
-    void getRoadmapHistory_Authenticated_Success() throws Exception {
+    @DisplayName("PATCH /api/revision-roadmaps/{adaptationId}/checklist - Authenticated updates item")
+    void updateChecklistItem_Authenticated_Returns200() throws Exception {
         when(userRepository.findByEmail("developer@example.com")).thenReturn(Optional.of(testUser));
 
-        String mockResponseBody = "{\"success\":true,\"data\":[{\"version\":2},{\"version\":1}]}";
-        when(roadmapIntegrationService.getRoadmapHistory(eq(testUser.getId()), eq("track-1"))).thenReturn(
-                ResponseEntity.ok(mockResponseBody)
-        );
-
-        mockMvc.perform(get("/api/roadmaps/me/history")
-                        .principal(testAuth)
-                        .param("trackId", "track-1"))
-                .andExpect(status().isOk())
-                .andExpect(content().json(mockResponseBody));
-    }
-
-    @Test
-    @DisplayName("PATCH /api/roadmaps/{roadmapId}/progress - Authenticated updates progress")
-    void updateProgress_Authenticated_Success() throws Exception {
-        when(userRepository.findByEmail("developer@example.com")).thenReturn(Optional.of(testUser));
-
-        String roadmapId = "60c72b2f9b1d8b2badbee123";
-        UpdateRoadmapProgressRequestDTO req = UpdateRoadmapProgressRequestDTO.builder()
-                .stepId("step-1")
-                .topicId("topic-1")
-                .status("COMPLETED")
+        String adaptationId = "692b1e4c9f8a1234567890ab";
+        UpdateRevisionChecklistRequest req = UpdateRevisionChecklistRequest.builder()
+                .itemId("check-1")
+                .completed(true)
                 .build();
 
-        String mockResponseBody = "{\"success\":true,\"data\":{\"percentComplete\":10}}";
-        when(roadmapIntegrationService.updateProgress(eq(roadmapId), eq(testUser.getId()), any(UpdateRoadmapProgressRequestDTO.class))).thenReturn(
-                ResponseEntity.ok(mockResponseBody)
-        );
+        String mockResponseBody = "{\"success\":true,\"data\":{\"percentComplete\":25}}";
+        when(revisionRoadmapsService.updateChecklistItem(eq(adaptationId), eq(testUser.getId()), eq(req)))
+                .thenReturn(ResponseEntity.ok(mockResponseBody));
 
-        mockMvc.perform(patch("/api/roadmaps/" + roadmapId + "/progress")
+        mockMvc.perform(patch("/api/revision-roadmaps/" + adaptationId + "/checklist")
                         .principal(testAuth)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(req)))
                 .andExpect(status().isOk())
                 .andExpect(content().json(mockResponseBody));
+    }
+
+    @Test
+    @DisplayName("PATCH /api/revision-roadmaps/{adaptationId}/checklist - Missing itemId returns 400")
+    void updateChecklistItem_InvalidBody_Returns400() throws Exception {
+        UpdateRevisionChecklistRequest req = UpdateRevisionChecklistRequest.builder()
+                .itemId("")
+                .completed(true)
+                .build();
+
+        mockMvc.perform(patch("/api/revision-roadmaps/692b1e4c9f8a1234567890ab/checklist")
+                        .principal(testAuth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isBadRequest());
     }
 }

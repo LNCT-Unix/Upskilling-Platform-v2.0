@@ -1,17 +1,17 @@
-package com.aiupskillingplatform.dto.roadmap.personalized;
+package com.aiupskillingplatform.dto.revisionroadmaps;
 
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.util.List;
+
 @Data
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-public class SkillItemDTO {
-    private String skillSlug;
+public class ExistingTopicDTO {
     private String name;
-    private String status;
-    private Double score;
+    private List<String> points;
 }
