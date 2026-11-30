@@ -14,8 +14,11 @@ function Card({ title, children }) {
 export default function Dashboard() {
   const navigate = useNavigate();
 
-  // Starts at 0. Update it with setLastScore(...) when you get real data.
-  const [lastScore] = useState(0);
+  // Reads the saved score from localStorage, defaulting to 0 if no test has been taken yet
+  const [lastScore] = useState(() => {
+    const saved = localStorage.getItem("last_test_score");
+    return saved !== null ? Number(saved) : 0;
+  });
 
   // Becomes true after the first test is finished
   const [hasTakenTest] = useState(
