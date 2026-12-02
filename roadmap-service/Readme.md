@@ -29,8 +29,12 @@ roadmap-service/
 │   │   └── MilestoneAdaptation.js            # Versioned failed-milestone topics, alternative resources & checklist
 │   ├── routes/
 │   │   └── roadmapRoutes.js                  # /api/roadmaps/* routes
-│   └── services/
-│       └── aiService.js                      # Gemini prompt/schema, URL & checklist sanitization, archiving
+│   ├── services/
+│   │   └── aiService.js                      # Gemini prompt/schema, URL & checklist sanitization, archiving
+│   └── webhooks/
+│       ├── github.routes.js                  # POST /api/webhooks/github (raw JSON, public webhook mount)
+│       ├── github.controller.js              # Logs GitHub x-github-event & push metadata
+│       └── github.service.js                 # Placeholder for webhook domain logic
 ├── test/
 │   └── milestoneAdaptation.test.js           # Unit tests (node --test)
 ├── documentation.md                          # Spring Boot Team Integration Guide (API Contract)
@@ -65,14 +69,23 @@ node --test test/milestoneAdaptation.test.js   # run unit tests
 
 ---
 
-## API Endpoints (`/api/roadmaps`)
+## API Endpoints
 
-All `/api/*` routes require `x-internal-secret: <INTERNAL_API_KEY>`.
+### Internal Roadmap Adaptation Endpoints (`/api/roadmaps`)
+
+All `/api/roadmaps/*` routes require `x-internal-secret: <INTERNAL_API_KEY>`.
 
 | Method | Path | Purpose |
 | :--- | :--- | :--- |
 | `POST` | `/api/roadmaps/milestone-failed` | Generate a focused study plan, alternative conceptual resources, and checklist when a learner fails a milestone test (idempotent on `requestId` / `attemptId`). |
 | `GET` | `/api/roadmaps/adaptations/me` | Fetch the latest `ACTIVE` adaptation for `skillSlug`/`skillId`, or all `ACTIVE` adaptations for `userId`. |
 | `PATCH` | `/api/roadmaps/adaptations/:adaptationId/checklist` | Toggle a checklist item (`completed: true/false`) and recalculate `percentComplete`. |
+
+### Public Health & Webhook Endpoints
+
+| Method | Path | Auth | Purpose |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/` | Public | Service health check (`"Hello World"`). |
+| `POST` | `/api/webhooks/github` | Public (raw JSON) | Mounted before `verifyInternalAuth`; parses raw `application/json`, logs `x-github-event` and `push` details (`repository.full_name`, `ref`, `commits.length`), and returns `200`. |
 
 For full request/response schemas, sample payloads, and Spring Boot integration rules, see [documentation.md](./documentation.md).

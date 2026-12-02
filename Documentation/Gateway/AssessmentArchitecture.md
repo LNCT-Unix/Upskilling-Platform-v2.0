@@ -23,10 +23,10 @@
 ```mermaid
 flowchart TD
     Client(["Client Browser"]) -. "POST /api/tracks/:trackSlug/assessment/answers" .-> Submit["AssessmentService.submitAnswer"]
-    Submit --> SkillsForTrack
+    Submit --> getSkillsForTrack
 
     subgraph S1["1. Validations and Lookups (for track, auth, question_id)"]
-        SkillsForTrack["skillsForTrack(trackSlug)"] --> CurrentUser["currentUser(auth)"]
+        getSkillsForTrack["getSkillsForTrack(trackSlug)"] --> CurrentUser["currentUser(auth)"]
         CurrentUser --> FindQuestion["questionRepository.findById"]
         FindQuestion -- "Not found" --> Err404Question["404 Question not found"]
         FindQuestion -- "Found" --> FindSkills["findSkillsByQuestionId, take first"]

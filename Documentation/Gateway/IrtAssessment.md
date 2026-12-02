@@ -1,6 +1,6 @@
 # **Feature: IRT Assessment**
 
-**Author:** Dev Sharma | **Status:** Draft | **Updated:** 2026-11-28  
+**Author:** Dev Sharma | **Status:** Active | **Updated:** 2026-12-02  
 **Module:** `gateway/src/main/java/com/aiupskillingplatform/controllers/IrtAssessment` & `frontend/src/components/assessment/Assessment.jsx`
 
 ---
@@ -24,7 +24,7 @@
 - `QuestionRepository` / `SkillRepository` / `UserSkillMasteryRepository` / `UserRepository`: JPA data access for questions, skill links, users, and mastery rows.
 - `Assessment.jsx`: React UI managing `start`, `test`, and `result` screens, +1/-1 display scoring, and JWT header injection.
 
-**Stack:** React 18, Tailwind CSS, Java 21, Spring Boot 4.1.2, Spring Security (JWT), Spring Data JPA / Hibernate, PostgreSQL (JSONB), Flyway.
+**Stack:** React 19, Tailwind CSS v4, Java 21, Spring Boot 4.1.2, Spring Security (JWT), Spring Data JPA / Hibernate, PostgreSQL (JSONB), Flyway.
 
 **Diagram**
 
@@ -172,7 +172,7 @@ sequenceDiagram
 **Edge cases:**
 - **Empty difficulty pool:** `pickQuestion` falls back to any active question for the skill; throws `404` if none exist.
 - **Duplicate submission / refresh:** Stateless design allows re-submitting a question; `unlockIfLocked` is idempotent once `UNLOCKED`.
-- **UI completion state:** Frontend sets `localStorage.setItem("assessment_completed", "true")` upon completion.
+- **UI completion state:** Frontend sets `localStorage.setItem("assessment_completed", "true")` and `localStorage.setItem("last_test_score", String(finalScore))` (where `score = correct - wrong`) upon completion.
 
 ---
 

@@ -19,10 +19,11 @@ This document is the integration contract between the **Spring Boot Gateway (`ga
 ## 2. Base URL & Authentication
 
 * **Base URL (local):** `http://localhost:3000/api/roadmaps`
-* **Required Header on EVERY `/api/*` request:**
+* **Required Header on ALL `/api/roadmaps/*` requests:**
   ```http
   x-internal-secret: <INTERNAL_API_KEY>
   ```
+  *(Note: `POST /api/webhooks/github` is mounted in `src/app.js` prior to `verifyInternalAuth` and accepts raw `application/json` payloads from GitHub without `x-internal-secret`.)*
 * **User Identity (`userId`):**
   * `roadmap-service` does not parse browser JWTs. Spring Boot must inject the verified user UUID from the authenticated security context:
     * In `req.body.userId` for `POST` and `PATCH`
@@ -385,9 +386,9 @@ All `4xx` and `5xx` errors follow this shape:
    - `attemptId` ← `attempt.getId().toString()`
    - `score` ← `score` (`0..8`)
    - `totalQuestions` ← `total` (`8`)
-   - `wrongQuestions` ← filter `attemptQuestions` where `!Boolean.TRUE.equals(maq.getIsCorrect())` and map `{ questionText, explanation, difficulty }` from `maq.getQuestion()`.
+   - `wrongQuestions` ← filter `attemptQuestions` where `!Boolean.TRUE.equals(maq.getIsCorrect())` and map `{ questionText, explanation, difficulty, topicName }` from `maq.getQuestion()` (`topicName` from `q.getNode().getTitle()` when present).
    - `existingTopics` & `existingResourceUrls` ← query static `topics` (`RoadmapTopicRepository`) and `resources` (`RoadmapResourceRepository`) for the skill/step so Gemini avoids repeating already-seen resource URLs.
-2. **HTTP Timeout:** `POST /api/roadmaps/milestone-failed` calls Gemini with a `45s` timeout on the Node.js side. Keep Spring Boot's `RestClient` read timeout at **>= 60 seconds** (currently `90s` in `NodeRoadmapClient`).
+2. **HTTP Timeout:** `POST /api/roadmaps/milestone-failed` calls Gemini with a `45s` timeout on the Node.js side. Keep Spring Boot's `RestClient` read timeout at **>= 60 seconds** (currently `90s` in `RevisionRoadmapsClient`).
 3. **Non-blocking / Failure Isolation:** If `roadmap-service` returns `502` or times out, log the warning and still return the graded `SubmitMilestoneResponse` (`passed = false`) so the user's test submission in PostgreSQL is never rolled back.
 4. **Idempotency:** Always pass `attemptId` (and/or a deterministic `requestId`); repeated calls for the same failed attempt return `200 OK` with the saved MongoDB document without invoking Gemini again.
 5. **Environment Config:** Ensure `gateway` (`roadmap.service.internal-secret`) and `roadmap-service` (`INTERNAL_API_KEY`) use the exact same secret sent in `x-internal-secret`.

@@ -1,10 +1,21 @@
 # Roadmap Integration — Technical Handover Document
 
+> **STATUS: SUPERSEDED / HISTORICAL REFERENCE**  
+> The full-roadmap generation design documented below (`/api/roadmaps/generate`, `/api/roadmaps/me`, `/api/roadmaps/me/history`, `/api/roadmaps/{id}/progress`, `RoadmapIntegrationController`, `RoadmapIntegrationService`, `NodeRoadmapClient`, and MongoDB `Roadmap.js`) has been **removed and replaced** by the implemented architecture:
+> - **Static Learning Roadmap** in PostgreSQL (`V20__roadmap_page_tables.sql` — `categories`, `steps`, `topics`, `resources`, `user_progress`), served via `RoadmapPageController` (`/api/roadmap/**`) and rendered by [frontend/src/components/roadmap/roadmap.jsx](frontend/src/components/roadmap/roadmap.jsx).
+> - **8-Question Skill Milestone Assessments** (`V22`–`V27` — `milestone_questions`, `milestone_attempts`, `milestone_attempt_questions`), served via `MilestoneController` (`/api/milestones/**`).
+> - **AI Milestone-Failure Revision Roadmaps** (`RevisionRoadmapsController` `/api/revision-roadmaps/**`, `RevisionRoadmapsService`, `RevisionRoadmapsClient`, and `roadmap-service` MongoDB `milestone_adaptations`).
+>
+> For the current, authoritative specifications, refer to:
+> - [roadmap-service/documentation.md](roadmap-service/documentation.md) (Spring Boot ↔ Node.js contract)
+> - [gateway/FRONTEND_GATEWAY_API_DOCS.md](gateway/FRONTEND_GATEWAY_API_DOCS.md) (Gateway REST API spec)
+> - [Readme.md](Readme.md) (System architecture & setup)
+
 **Project:** AI-Powered Upskilling Platform
-**Module:** Personalized Roadmap Integration
+**Module:** Personalized Roadmap Integration (Initial Sprint Design — Superseded)
 **Prepared by:** Backend Integration Developer
 **Date:** November 2026
-**Status:** Backend Integration Complete — Frontend & DB Columns Pending
+**Status:** Superseded by Static Roadmap + Milestone Assessments + AI Milestone-Failure Recovery
 
 ---
 
