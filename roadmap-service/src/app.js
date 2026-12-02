@@ -2,11 +2,13 @@ const express = require("express");
 const cors = require("cors");
 require("dotenv").config();
 const verifyInternalAuth = require("./middlewares/verifyInternalAuth.js");
+const githubRoutes = require("./webhooks/github.routes.js");
 
 const app = express();
 
 const roadmapRoutes = require("./routes/roadmapRoutes.js");
 app.use(cors());
+app.use("/api/webhooks", githubRoutes);
 app.use(express.json());
 
 app.use((req, res, next) => {

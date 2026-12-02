@@ -1,4 +1,5 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { User } from "lucide-react";
 import logo from "../../assets/octobyte-logo.jpeg";
 import { isAuthenticated, getCurrentUser, clearAuthSession } from "../../api/auth";
 
@@ -7,7 +8,7 @@ const NAV_ITEMS = [
   { label: "Take IRT Test", path: "/assessment" },
   { label: "View Skill Graph", path: "/skills" },
   { label: "Roadmap", path: "/roadmap" },
-  { label: "Profile", path: "/profile" },
+  { label: "GitHub Connect", path: "/github-connect" },
 ];
 
 export default function Navbar() {
@@ -58,11 +59,18 @@ export default function Navbar() {
       </nav>
 
       <div className="flex items-center gap-4">
-        {loggedIn && currentUser?.fullName && (
-          <span className="text-sm font-medium text-slate-600">
-            Hi, {currentUser.fullName}
-          </span>
-        )}
+        <Link
+          to="/profile"
+          aria-label="Profile"
+          title={currentUser?.fullName ? `${currentUser.fullName} - Profile` : "Profile"}
+          className={
+            location.pathname === "/profile"
+              ? "flex h-10 w-10 items-center justify-center rounded-full bg-violet-100 text-violet-700 ring-2 ring-violet-600 transition-colors"
+              : "flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-600 hover:bg-violet-50 hover:text-violet-600 transition-colors"
+          }
+        >
+          <User className="h-5 w-5" />
+        </Link>
         <button
           onClick={handleAuthClick}
           className="rounded-full bg-violet-600 px-5 py-2 font-semibold text-white hover:bg-violet-700 transition-colors cursor-pointer"
