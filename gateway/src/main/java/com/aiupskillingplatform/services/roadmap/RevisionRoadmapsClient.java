@@ -4,13 +4,16 @@ import com.aiupskillingplatform.dto.revisionroadmaps.RevisionRoadmapPayloadDTO;
 import com.aiupskillingplatform.dto.revisionroadmaps.UpdateRevisionChecklistRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
+import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
@@ -27,10 +30,12 @@ public class RevisionRoadmapsClient {
 
     public RevisionRoadmapsClient(
             @Value("${roadmap.service.base-url:http://localhost:3000}") String baseUrl,
-            @Value("${roadmap.service.internal-secret:octobyte_internal_secret_2026}") String internalSecret
+            @Value("${roadmap.service.internal-secret:my-super-secret-internal-key}") String internalSecret
     ) {
-        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout(Duration.ofSeconds(10));
+        HttpClient httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .build();
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
         requestFactory.setReadTimeout(Duration.ofSeconds(90));
 
         this.restClient = RestClient.builder()
@@ -104,6 +109,11 @@ public class RevisionRoadmapsClient {
             return ResponseEntity.status(ex.getStatusCode())
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(ex.getResponseBodyAsString());
+        } catch (ResourceAccessException ex) {
+            log.error("Node.js {} unreachable or timed out: {}", operation, ex.getMessage());
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body("{\"success\":false,\"message\":\"Roadmap service is currently unavailable\"}");
         }
     }
 }
