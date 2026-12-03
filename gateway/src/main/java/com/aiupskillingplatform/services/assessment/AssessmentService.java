@@ -168,7 +168,8 @@ public class AssessmentService {
     private Optional<Question> pickQuestion(Skill skill, String difficulty) {
         List<Question> pool = questionRepository.findBySkillIdAndDifficulty(skill.getId(), difficulty);
         if (pool.isEmpty()) return Optional.empty();
-        return Optional.of(pool.get(ThreadLocalRandom.current().nextInt(pool.size())));
+        //Randomly select ques out of the pool
+        return Optional.of(pool.get((int) (Math.random() * pool.size())));
     }
 
     // Steps difficulty up on a correct answer and down on a wrong answer

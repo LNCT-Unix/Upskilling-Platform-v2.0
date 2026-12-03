@@ -15,18 +15,20 @@ import java.util.*;
 @RequiredArgsConstructor
 public class RoadmapPageService {
 
-    private final RoadmapCategoryRepository categoryRepository;
+    private final RoadmapCategoryRepository roadmapCategoryRepository;
     private final RoadmapStepRepository stepRepository;
     private final RoadmapTopicRepository topicRepository;
     private final RoadmapResourceRepository resourceRepository;
     private final RoadmapUserProgressRepository userProgressRepository;
+    private final TrackRepository trackRepository;
     private final UserRepository userRepository;
 
-    @Transactional(readOnly = true)
-    public RoadmapStructureResponseDTO getRoadmapStructure() {
-        List<RoadmapCategory> categories = categoryRepository.findAllByOrderByIdAsc();
-        List<RoadmapStep> steps = stepRepository.findAllByOrderByIdAsc();
-        List<RoadmapTopic> topics = topicRepository.findAllByOrderByOrderAsc();
+    @Transactional(readOnly = true) //improves performance cause persistanceContext has lower load
+    public RoadmapStructureResponseDTO getRoadmapStructure(String trackSlug) {
+        Track track = resolveActiveTrack(trackSlug);
+        List<RoadmapCategory> categories = roadmapCategoryRepository.findByTrackIdOrderByIdAsc(track.getId());
+        List<RoadmapStep> steps = stepRepository.findByCategoryTrackIdOrderByIdAsc(track.getId());
+        List<RoadmapTopic> topics = topicRepository.findByTrackIdOrderByOrderAsc(track.getId());
 
         // Group topics by step_id
         Map<Integer, List<TopicDTO>> topicsByStepId = new LinkedHashMap<>();
@@ -67,15 +69,17 @@ public class RoadmapPageService {
     }
 
     @Transactional(readOnly = true)
-    public UserProgressResponseDTO getUserProgress(UUID userId) {
-        List<String> completed = userProgressRepository.findCompletedTopicKeysByUserId(userId);
+    public UserProgressResponseDTO getUserProgress(UUID userId, String trackSlug) {
+        Track track = resolveActiveTrack(trackSlug);
+        List<String> completed = userProgressRepository.findCompletedTopicKeysByUserIdAndTrackId(userId, track.getId());
         return new UserProgressResponseDTO(completed != null ? completed : Collections.emptyList());
     }
 
     @Transactional
-    public UserProgressResponseDTO updateProgress(UUID userId, String topicKey, boolean done) {
-        if (!topicRepository.existsById(topicKey)) {
-            throw new EntityNotFoundException("Topic not found: " + topicKey);
+    public UserProgressResponseDTO updateProgress(UUID userId, String trackSlug, String topicKey, boolean done) {
+        Track track = resolveActiveTrack(trackSlug);
+        if (!topicRepository.existsByIdAndStepCategoryTrackId(topicKey, track.getId())) {
+            throw new EntityNotFoundException("Topic not found in track " + track.getSlug() + ": " + topicKey);
         }
 
         User user = userRepository.findById(userId)
@@ -94,12 +98,17 @@ public class RoadmapPageService {
             userProgressRepository.deleteByUserIdAndTopicKey(userId, topicKey);
         }
 
-        return getUserProgress(userId);
+        return getUserProgress(userId, trackSlug);
     }
 
     @Transactional(readOnly = true)
-    public List<TopicResourceResponseDTO> getTopicResources(String topicKey, String type) {
-        if (!topicRepository.existsById(topicKey)) {
+    public List<TopicResourceResponseDTO> getTopicResources(String topicKey, String type, String trackSlug) {
+        if (trackSlug != null && !trackSlug.isBlank()) {
+            Track track = resolveActiveTrack(trackSlug);
+            if (!topicRepository.existsByIdAndStepCategoryTrackId(topicKey, track.getId())) {
+                throw new EntityNotFoundException("Topic not found in track " + track.getSlug() + ": " + topicKey);
+            }
+        } else if (!topicRepository.existsById(topicKey)) {
             throw new EntityNotFoundException("Topic not found: " + topicKey);
         }
 
@@ -133,5 +142,13 @@ public class RoadmapPageService {
             return "courses";
         }
         return null;
+    }
+
+    private Track resolveActiveTrack(String trackSlug) {
+        if (trackSlug == null || trackSlug.isBlank()) {
+            throw new IllegalArgumentException("Track slug is required");
+        }
+        return trackRepository.findBySlugAndActiveTrue(trackSlug.trim())
+                .orElseThrow(() -> new EntityNotFoundException("Track not found: " + trackSlug));
     }
 }

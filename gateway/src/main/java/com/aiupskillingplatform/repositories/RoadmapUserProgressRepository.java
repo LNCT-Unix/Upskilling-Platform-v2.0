@@ -19,6 +19,10 @@ public interface RoadmapUserProgressRepository extends JpaRepository<RoadmapUser
     @Query("SELECT p.topicKey FROM RoadmapUserProgress p WHERE p.user.id = :userId ORDER BY p.topicKey ASC")
     List<String> findCompletedTopicKeysByUserId(@Param("userId") UUID userId);
 
+    @Query("SELECT p.topicKey FROM RoadmapUserProgress p JOIN RoadmapTopic t ON p.topicKey = t.id " +
+           "WHERE p.user.id = :userId AND t.step.category.track.id = :trackId ORDER BY p.topicKey ASC")
+    List<String> findCompletedTopicKeysByUserIdAndTrackId(@Param("userId") UUID userId, @Param("trackId") UUID trackId);
+
     @Modifying
     @Query("DELETE FROM RoadmapUserProgress p WHERE p.user.id = :userId AND p.topicKey = :topicKey")
     void deleteByUserIdAndTopicKey(@Param("userId") UUID userId, @Param("topicKey") String topicKey);

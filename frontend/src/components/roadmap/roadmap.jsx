@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { API_BASE_URL } from "../../api/config";
 import { getAuthToken, clearAuthSession } from "../../api/auth";
 import logo from "../../assets/octobyte-logo.jpeg";
@@ -38,6 +38,9 @@ function OctoByteLogo({ onClick }) {
 
 export default function Roadmap() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const track = searchParams.get("track") || "backend-development";
+  const storageKey = `${STORAGE_KEY}:${track}`;
 
   // Roadmap data from backend
   const [categories, setCategories] = useState([]);
@@ -86,12 +89,13 @@ export default function Roadmap() {
           Authorization: `Bearer ${token}`,
         };
 
+        const trackQuery = `track=${encodeURIComponent(track)}`;
         const [roadmapRes, progressRes] = await Promise.all([
-          fetch(`${API_BASE_URL}/roadmap`, {
+          fetch(`${API_BASE_URL}/roadmap?${trackQuery}`, {
             method: "GET",
             headers,
           }),
-          fetch(`${API_BASE_URL}/roadmap/progress`, {
+          fetch(`${API_BASE_URL}/roadmap/progress?${trackQuery}`, {
             method: "GET",
             headers,
           }),
@@ -116,11 +120,11 @@ export default function Roadmap() {
             ? progressData.completed
             : [];
           setCompleted(completedTopics);
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(completedTopics));
+          localStorage.setItem(storageKey, JSON.stringify(completedTopics));
         } else {
           // Fallback to locally saved progress if progress endpoint returned non-OK status
           try {
-            const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+            const saved = JSON.parse(localStorage.getItem(storageKey) || "[]");
             setCompleted(Array.isArray(saved) ? saved : []);
           } catch {
             setCompleted([]);
@@ -135,7 +139,7 @@ export default function Roadmap() {
     }
 
     loadRoadmap();
-  }, [navigate]);
+  }, [navigate, track, storageKey]);
 
   // Helpers: normalize step and topic data from backend DTOs
   const getStepId = useCallback((step) => {
@@ -236,7 +240,7 @@ export default function Roadmap() {
       ? [...completed, topicKey]
       : completed.filter((k) => k !== topicKey);
     setCompleted(optimisticCompleted);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(optimisticCompleted));
+    localStorage.setItem(storageKey, JSON.stringify(optimisticCompleted));
 
     try {
       const token = getAuthToken();
@@ -247,7 +251,7 @@ export default function Roadmap() {
       }
 
       const res = await fetch(
-        `${API_BASE_URL}/roadmap/progress/${encodeURIComponent(topicKey)}`,
+        `${API_BASE_URL}/roadmap/progress/${encodeURIComponent(topicKey)}?track=${encodeURIComponent(track)}`,
         {
           method: "PUT",
           headers: getAuthHeaders(),
@@ -268,13 +272,13 @@ export default function Roadmap() {
       const data = await res.json();
       if (data && Array.isArray(data.completed)) {
         setCompleted(data.completed);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(data.completed));
+        localStorage.setItem(storageKey, JSON.stringify(data.completed));
       }
     } catch (err) {
       console.error("Failed to update progress on backend:", err);
       // Revert optimistic update on server error
       setCompleted(completed);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(completed));
+      localStorage.setItem(storageKey, JSON.stringify(completed));
     }
   };
 
@@ -298,7 +302,7 @@ export default function Roadmap() {
       }
 
       const res = await fetch(
-        `${API_BASE_URL}/roadmap/topics/${encodeURIComponent(topicKey)}/resources?type=${type}`,
+        `${API_BASE_URL}/roadmap/topics/${encodeURIComponent(topicKey)}/resources?type=${type}&track=${encodeURIComponent(track)}`,
         {
           method: "GET",
           headers: getAuthHeaders(),

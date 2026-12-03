@@ -47,3 +47,5 @@ build/
 node_modules/
 **/node_modules/
 /.logs
+frontend/src/test/MilestoneAssessment.test.jsx
+frontend/src/test/MilestoneAssessment.test.jsx

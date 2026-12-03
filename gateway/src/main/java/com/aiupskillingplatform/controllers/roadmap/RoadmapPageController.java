@@ -25,33 +25,38 @@ public class RoadmapPageController {
 
     // 1. Get roadmap structure
     @GetMapping
-    public ResponseEntity<RoadmapStructureResponseDTO> getRoadmapStructure() {
-        return ResponseEntity.ok(roadmapPageService.getRoadmapStructure());
+    public ResponseEntity<RoadmapStructureResponseDTO> getRoadmapStructure(
+            @RequestParam(defaultValue = "backend-development") String track) {
+        return ResponseEntity.ok(roadmapPageService.getRoadmapStructure(track));
     }
 
     // 2. Get user's completed topics
     @GetMapping("/progress")
-    public ResponseEntity<UserProgressResponseDTO> getUserProgress(Authentication authentication) {
+    public ResponseEntity<UserProgressResponseDTO> getUserProgress(
+            @RequestParam(defaultValue = "backend-development") String track,
+            Authentication authentication) {
         User user = getCurrentUser(authentication);
-        return ResponseEntity.ok(roadmapPageService.getUserProgress(user.getId()));
+        return ResponseEntity.ok(roadmapPageService.getUserProgress(user.getId(), track));
     }
 
     // 3. Mark topic done / not done
     @PutMapping("/progress/{topicKey}")
     public ResponseEntity<UserProgressResponseDTO> updateProgress(
             @PathVariable String topicKey,
+            @RequestParam(defaultValue = "backend-development") String track,
             @Valid @RequestBody UpdateProgressRequestDTO request,
             Authentication authentication) {
         User user = getCurrentUser(authentication);
-        return ResponseEntity.ok(roadmapPageService.updateProgress(user.getId(), topicKey, request.done()));
+        return ResponseEntity.ok(roadmapPageService.updateProgress(user.getId(), track, topicKey, request.done()));
     }
 
     // 4. Get resources for a topic
     @GetMapping("/topics/{topicKey}/resources")
     public ResponseEntity<List<TopicResourceResponseDTO>> getTopicResources(
             @PathVariable String topicKey,
-            @RequestParam(required = false) String type) {
-        return ResponseEntity.ok(roadmapPageService.getTopicResources(topicKey, type));
+            @RequestParam(required = false) String type,
+            @RequestParam(required = false) String track) {
+        return ResponseEntity.ok(roadmapPageService.getTopicResources(topicKey, type, track));
     }
 
     private User getCurrentUser(Authentication auth) {

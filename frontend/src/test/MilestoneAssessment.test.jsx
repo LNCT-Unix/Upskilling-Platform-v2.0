@@ -111,7 +111,8 @@ describe("MilestoneAssessment", () => {
 
   it("navigates from roadmap card secondary Take Assessment button to milestone assessment", async () => {
     global.fetch = vi.fn((url) => {
-      if (url.endsWith("/roadmap")) {
+      const pathname = new URL(url, "http://localhost").pathname;
+      if (pathname.endsWith("/roadmap")) {
         return Promise.resolve({
           ok: true,
           status: 200,
@@ -126,7 +127,7 @@ describe("MilestoneAssessment", () => {
           }),
         });
       }
-      if (url.endsWith("/roadmap/progress")) {
+      if (pathname.endsWith("/roadmap/progress")) {
         return Promise.resolve({ ok: true, status: 200, json: async () => ({ completed: [] }) });
       }
       if (url.endsWith("/milestones/start")) {

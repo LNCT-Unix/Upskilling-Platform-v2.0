@@ -18,6 +18,10 @@ public class RoadmapCategory {
     @Id
     private Integer id;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "track_id", nullable = false)
+    private Track track;
+
     @Column(nullable = false, length = 255)
     private String title;
 
