@@ -21,6 +21,7 @@ export default function MilestoneAssessment() {
     location.state?.skillId ||
     location.state?.skillSlug ||
     toSkillSlug(location.state?.stepTitle);
+  const quickTestQuestionIds = location.state?.quickTestQuestionIds;
 
   const [attempt, setAttempt] = useState(null);
   const [questions, setQuestions] = useState([]);
@@ -78,22 +79,39 @@ export default function MilestoneAssessment() {
     try {
       const started = await apiFetch("/milestones/start", {
         method: "POST",
-        body: JSON.stringify({ skillId }),
+        body: JSON.stringify({
+          skillId,
+          ...(quickTestQuestionIds?.length === 5 && {
+            questionIds: quickTestQuestionIds,
+          }),
+        }),
       });
       if (!started) return;
 
       const details = await apiFetch(`/milestones/${started.attemptId}`);
       if (!details) return;
 
+      const attemptQuestions = details.questions || [];
+      let visibleQuestions = attemptQuestions;
+      if (quickTestQuestionIds?.length === 5) {
+        const questionsById = new Map(
+          attemptQuestions.map((question) => [question.questionId, question])
+        );
+        visibleQuestions = quickTestQuestionIds.map((id) => questionsById.get(id));
+        if (visibleQuestions.some((question) => !question)) {
+          throw new Error("The five preview questions were not assigned to this test. Please try again.");
+        }
+      }
+
       setAttempt(started);
-      setQuestions(details.questions || []);
+      setQuestions(visibleQuestions);
     } catch (err) {
       setError(err.message || "Could not start milestone assessment.");
     } finally {
       inFlightRef.current = false;
       setLoading(false);
     }
-  }, [apiFetch, skillId]);
+  }, [apiFetch, quickTestQuestionIds, skillId]);
 
   useEffect(() => {
     if (startedSkillRef.current === skillId) return;
