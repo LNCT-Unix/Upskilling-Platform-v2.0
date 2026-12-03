@@ -1,7 +1,13 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import { API_BASE_URL } from "../../api/config";
 import { getAuthToken, clearAuthSession } from "../../api/auth";
+import {
+  toSkillSlug,
+  matchAdaptationToStep,
+  getMyRevisionRoadmaps,
+} from "../../api/revisionRoadmaps";
+import RevisionPlanPanel from "./RevisionPlanPanel";
 import logo from "../../assets/octobyte-logo.jpeg";
 
 const STORAGE_KEY = "roadmapCompletedTopics";
@@ -38,10 +44,12 @@ function OctoByteLogo({ onClick }) {
 
 export default function Roadmap() {
   const navigate = useNavigate();
+  const location = useLocation();
 
   // Roadmap data from backend
   const [categories, setCategories] = useState([]);
   const [completed, setCompleted] = useState([]);
+  const [adaptations, setAdaptations] = useState([]);
 
   // Loading and error states
   const [loading, setLoading] = useState(true);
@@ -58,6 +66,11 @@ export default function Roadmap() {
   const [resourceLoading, setResourceLoading] = useState(null);
   const [resourceError, setResourceError] = useState("");
 
+  const handleAuthExpired = useCallback(() => {
+    clearAuthSession();
+    navigate("/login");
+  }, [navigate]);
+
   // Helper to construct authorization headers
   const getAuthHeaders = useCallback(() => {
     const token = getAuthToken();
@@ -67,7 +80,7 @@ export default function Roadmap() {
     };
   }, []);
 
-  // 1. Fetch roadmap structure and user progress on mount
+  // 1. Fetch roadmap structure, user progress, and active dynamic revision plans on mount
   useEffect(() => {
     async function loadRoadmap() {
       const token = getAuthToken();
@@ -86,7 +99,7 @@ export default function Roadmap() {
           Authorization: `Bearer ${token}`,
         };
 
-        const [roadmapRes, progressRes] = await Promise.all([
+        const [roadmapRes, progressRes, revisionPlans] = await Promise.all([
           fetch(`${API_BASE_URL}/roadmap`, {
             method: "GET",
             headers,
@@ -94,6 +107,11 @@ export default function Roadmap() {
           fetch(`${API_BASE_URL}/roadmap/progress`, {
             method: "GET",
             headers,
+          }),
+          getMyRevisionRoadmaps().catch((err) => {
+            if (err?.status === 401) throw err;
+            console.warn("Could not load revision roadmaps:", err);
+            return [];
           }),
         ]);
 
@@ -108,7 +126,33 @@ export default function Roadmap() {
         }
 
         const roadmapData = await roadmapRes.json();
-        setCategories(roadmapData.categories || []);
+        const loadedCategories = roadmapData.categories || [];
+        setCategories(loadedCategories);
+        setAdaptations(Array.isArray(revisionPlans) ? revisionPlans : []);
+
+        // Focus a specific skill step when navigated back from a failed milestone quiz
+        const focusSlug = location.state?.focusSkillSlug;
+        const focusName = location.state?.focusSkillName;
+        if (focusSlug || focusName) {
+          const syntheticTarget = [
+            {
+              skillSlug: focusSlug || "",
+              skillName: focusName || "",
+            },
+          ];
+          for (const cat of loadedCategories) {
+            const matchedStep = (cat.steps || []).find((step) =>
+              Boolean(matchAdaptationToStep(syntheticTarget, step))
+            );
+            if (matchedStep) {
+              setOpenCategory(cat.id);
+              setOpenStep(
+                Array.isArray(matchedStep) ? matchedStep[0] : matchedStep.id
+              );
+              break;
+            }
+          }
+        }
 
         if (progressRes.ok) {
           const progressData = await progressRes.json();
@@ -127,6 +171,10 @@ export default function Roadmap() {
           }
         }
       } catch (err) {
+        if (err?.status === 401) {
+          handleAuthExpired();
+          return;
+        }
         console.error("Roadmap loading error:", err);
         setError("Could not load roadmap. Please check backend connection.");
       } finally {
@@ -135,7 +183,7 @@ export default function Roadmap() {
     }
 
     loadRoadmap();
-  }, [navigate]);
+  }, [navigate, location.state, handleAuthExpired]);
 
   // Helpers: normalize step and topic data from backend DTOs
   const getStepId = useCallback((step) => {
@@ -328,6 +376,48 @@ export default function Roadmap() {
     }
   }
 
+  const handleAdaptationUpdate = useCallback((updated) => {
+    if (!updated?._id) return;
+    setAdaptations((prev) =>
+      prev.map((item) => (item._id === updated._id ? updated : item))
+    );
+  }, []);
+
+  const openStepForAdaptation = useCallback(
+    (adaptation) => {
+      for (const cat of categories) {
+        const matchedStep = (cat.steps || []).find((step) =>
+          Boolean(matchAdaptationToStep([adaptation], step))
+        );
+        if (matchedStep) {
+          setOpenCategory(cat.id);
+          setOpenStep(getStepId(matchedStep));
+          return;
+        }
+      }
+    },
+    [categories, getStepId]
+  );
+
+  const navigateToQuiz = useCallback(
+    (step) => {
+      const id = getStepId(step);
+      const title = getStepTitle(step);
+      const topics = getStepTopics(step);
+      const skillIdentifier =
+        (!Array.isArray(step) && (step.skillId || step.slug || step.skillSlug)) ||
+        toSkillSlug(title);
+      navigate(`/milestone-assessment/${encodeURIComponent(skillIdentifier)}`, {
+        state: {
+          stepId: id,
+          stepTitle: title,
+          topics: topics.map((topic) => getTopicName(topic)),
+        },
+      });
+    },
+    [getStepId, getStepTitle, getStepTopics, getTopicName, navigate]
+  );
+
   const selectedCategory = categories.find((item) => item.id === openCategory);
 
   // Loading state screen
@@ -379,6 +469,35 @@ export default function Roadmap() {
           </div>
         )}
 
+        {/* Active dynamic revision plans summary */}
+        {!selectedCategory && adaptations.length > 0 && (
+          <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50/80 p-5 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <h3 className="text-base font-bold text-amber-900">
+                Personalized Revision Plans ({adaptations.length})
+              </h3>
+              <span className="text-xs font-medium text-amber-800">
+                Created from your milestone quiz answers
+              </span>
+            </div>
+            <p className="text-xs text-amber-800/90 mb-3">
+              Pick a skill below to review targeted topics, alternative resources, and your catch-up checklist.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {adaptations.map((adaptation) => (
+                <button
+                  key={adaptation._id}
+                  onClick={() => openStepForAdaptation(adaptation)}
+                  className="rounded-full border border-amber-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer transition-colors"
+                >
+                  {adaptation.skillName || adaptation.skillSlug} ·{" "}
+                  {adaptation.percentComplete ?? 0}% done →
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Page 1: Categories View */}
         {!selectedCategory && categories.length > 0 && (
           <div className="space-y-4">
@@ -387,6 +506,9 @@ export default function Roadmap() {
               const locked = status === "Locked" || status === "LOCKED";
               const steps = cat.steps || [];
               const done = steps.filter(isStepDone).length;
+              const revisionCount = steps.filter((step) =>
+                Boolean(matchAdaptationToStep(adaptations, step))
+              ).length;
 
               return (
                 <button
@@ -410,13 +532,22 @@ export default function Roadmap() {
                     </p>
                   </div>
 
-                  <span
-                    className={`text-xs font-bold px-3 py-1.5 rounded-full ${
-                      badgeStyle[status] || "bg-slate-100 text-slate-500"
-                    }`}
-                  >
-                    {status}
-                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {revisionCount > 0 && (
+                      <span className="text-xs font-bold px-3 py-1.5 rounded-full bg-amber-100 text-amber-800">
+                        {revisionCount === 1
+                          ? "Revision Plan"
+                          : `${revisionCount} Revision Plans`}
+                      </span>
+                    )}
+                    <span
+                      className={`text-xs font-bold px-3 py-1.5 rounded-full ${
+                        badgeStyle[status] || "bg-slate-100 text-slate-500"
+                      }`}
+                    >
+                      {status}
+                    </span>
+                  </div>
                 </button>
               );
             })}
@@ -448,6 +579,7 @@ export default function Roadmap() {
                 const title = getStepTitle(step);
                 const topics = getStepTopics(step);
                 const allTopicsCompleted = isStepDone(step);
+                const stepAdaptation = matchAdaptationToStep(adaptations, step);
 
                 const status = getStepStatus(step);
                 const locked = status === "Locked" || status === "LOCKED";
@@ -472,18 +604,34 @@ export default function Roadmap() {
                         {id}. {title}
                       </h4>
 
-                      <span
-                        className={`text-xs font-bold px-3 py-1.5 rounded-full ${
-                          badgeStyle[status] || "bg-slate-100 text-slate-500"
-                        }`}
-                      >
-                        {status}
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {stepAdaptation && (
+                          <span className="text-xs font-bold px-3 py-1.5 rounded-full bg-amber-100 text-amber-800">
+                            Revision Plan · {stepAdaptation.percentComplete ?? 0}%
+                          </span>
+                        )}
+                        <span
+                          className={`text-xs font-bold px-3 py-1.5 rounded-full ${
+                            badgeStyle[status] || "bg-slate-100 text-slate-500"
+                          }`}
+                        >
+                          {status}
+                        </span>
+                      </div>
                     </button>
 
-                    {/* Topics */}
+                    {/* Topics & Dynamic Revision Plan */}
                     {isOpen && (
-                      <div className="px-5 pb-5 space-y-2">
+                      <div className="px-5 pb-5 space-y-4">
+                        {stepAdaptation && (
+                          <RevisionPlanPanel
+                            adaptation={stepAdaptation}
+                            onAdaptationUpdate={handleAdaptationUpdate}
+                            onAuthExpired={handleAuthExpired}
+                            onRetakeQuiz={() => navigateToQuiz(step)}
+                          />
+                        )}
+                        <div className="space-y-2">
                         {topics.map((topic, index) => {
                           const name = getTopicName(topic);
                           const points = getTopicPoints(topic);
@@ -622,28 +770,13 @@ export default function Roadmap() {
                           );
                         })}
 
+                        </div>
+
                         {/* Show this step's quiz only after every topic is completed */}
                         {allTopicsCompleted && (
                           <div className="mt-5 flex justify-end border-t border-gray-200 pt-4">
                             <button
-                              onClick={() => {
-                                const skillIdentifier =
-                                  step.skillId ||
-                                  step.slug ||
-                                  step.skillSlug ||
-                                  (title || "")
-                                    .toLowerCase()
-                                    .replace(/\band\b/g, "")
-                                    .replace(/[^a-z0-9]+/g, "-")
-                                    .replace(/^-|-$/g, "");
-                                navigate(`/milestone-assessment/${encodeURIComponent(skillIdentifier)}`, {
-                                  state: {
-                                    stepId: id,
-                                    stepTitle: title,
-                                    topics: topics.map((topic) => getTopicName(topic)),
-                                  },
-                                });
-                              }}
+                              onClick={() => navigateToQuiz(step)}
                               className="rounded-full bg-violet-600 px-6 py-3 text-sm font-semibold text-white hover:bg-violet-700 transition-all cursor-pointer"
                             >
                               Take Quiz →
