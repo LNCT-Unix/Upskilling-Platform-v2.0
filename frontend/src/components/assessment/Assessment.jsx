@@ -49,7 +49,7 @@ export default function Assessment() {
     setAnswerResult(null);
 
     try {
-      const res = await fetch(`${API_BASE_URL}/tracks/${track}/assessment/start?difficulty=BEGINNER`, {
+      const res = await fetch(`${API_BASE_URL}/tracks/${track}/assessment/start`, {
         method: 'GET',
         headers: authHeaders,
       });

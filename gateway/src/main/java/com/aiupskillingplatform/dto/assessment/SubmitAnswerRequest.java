@@ -1,24 +1,23 @@
 package com.aiupskillingplatform.dto.assessment;
 
-import com.fasterxml.jackson.annotation.JsonAlias;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
 
 import java.util.UUID;
 
-public record SubmitAnswerRequest(
-        @NotNull
-        @JsonProperty("questionId")
-        @JsonAlias({"question_id", "questionId"})
-        UUID questionId,
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class SubmitAnswerRequest {
+    @NotNull
+    private UUID questionId;
 
-        @NotBlank
-        @JsonProperty("selectedAnswer")
-        @JsonAlias({"selected_answer", "selectedAnswer", "answer"})
-        String selectedAnswer,
+    @NotBlank
+    private String selectedAnswer;
 
-        @JsonProperty("difficulty")
-        String difficulty
-) {}
+    private String difficulty;
+}
 

@@ -17,16 +17,19 @@ public class AssessmentController {
 
     private final AssessmentService assessmentService;
 
-    // Read-only: returns the first question.
+    //  returns the first question.
     @GetMapping("/start")
     public ResponseEntity<AssessmentStepResponse> start(
             @PathVariable String trackSlug,
-            @RequestParam(defaultValue = "BEGINNER") String difficulty,
-            Authentication authentication) {
-        return ResponseEntity.ok(assessmentService.start(trackSlug, difficulty, authentication));
+            Authentication authentication // to get to know which user sent req
+            ) {
+                
+        return ResponseEntity.ok(assessmentService.start(trackSlug, authentication));
     }
 
-    // State-changing: grades the answer, unlocks the skill if correct, returns the next question.
+    // checks the answer,
+    // //unlocks the skill if correct,
+    //  returns the next question.
     @PostMapping("/answers")
     public ResponseEntity<AnswerResultResponse> submitAnswer(
             @PathVariable String trackSlug,

@@ -1,13 +1,20 @@
 package com.aiupskillingplatform.dto.assessment;
 
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
 // Assessment progress step containing current question and skill details
-public record AssessmentStepResponse(
-        int questionIndex,
-        int questionNumber,
-        int totalQuestions,
-        boolean completed,
-        AssessmentSkillDTO skill,
-        AssessmentQuestionDTO question,
-        String message
-) {}
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class AssessmentStepResponse {
+    private int questionIndex;
+    private int questionNumber;
+    private int totalQuestions;
+    private boolean completed;
+    private AssessmentSkillDTO skill;
+    private AssessmentQuestionDTO question;
+    private String message;
+}
 
