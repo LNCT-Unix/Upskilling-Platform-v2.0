@@ -26,10 +26,6 @@ public class MilestoneQuestion {
     @JoinColumn(name = "skill_id", nullable = false)
     private Skill skill;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "node_id")
-    private RoadmapNode node;
-
     @Column(name = "question_text", columnDefinition = "TEXT", nullable = false)
     private String questionText;
 
@@ -55,9 +51,6 @@ public class MilestoneQuestion {
 
     public Skill getSkill() { return skill; }
     public void setSkill(Skill skill) { this.skill = skill; }
-
-    public RoadmapNode getNode() { return node; }
-    public void setNode(RoadmapNode node) { this.node = node; }
 
     public String getQuestionText() { return questionText; }
     public void setQuestionText(String questionText) { this.questionText = questionText; }

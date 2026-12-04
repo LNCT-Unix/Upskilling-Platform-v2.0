@@ -27,10 +27,6 @@ public class MilestoneAttempt {
     @JoinColumn(name = "skill_id", nullable = false)
     private Skill skill;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "node_id")
-    private RoadmapNode node;
-
     @Column(name = "attempt_number", nullable = false)
     private Integer attemptNumber = 1;
 
@@ -55,9 +51,6 @@ public class MilestoneAttempt {
 
     public Skill getSkill() { return skill; }
     public void setSkill(Skill skill) { this.skill = skill; }
-
-    public RoadmapNode getNode() { return node; }
-    public void setNode(RoadmapNode node) { this.node = node; }
 
     public Integer getAttemptNumber() { return attemptNumber; }
     public void setAttemptNumber(Integer attemptNumber) { this.attemptNumber = attemptNumber; }

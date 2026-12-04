@@ -126,7 +126,7 @@ public class RevisionRoadmapsService {
                 .map(a -> {
                     MilestoneQuestion q = a.getQuestion();
                     return new WrongQuestionDTO(q.getQuestionText(), q.getExplanation(),
-                            q.getDifficulty(), q.getNode() == null ? null : q.getNode().getTitle());
+                            q.getDifficulty(), null);
                 })
                 .toList();
 
