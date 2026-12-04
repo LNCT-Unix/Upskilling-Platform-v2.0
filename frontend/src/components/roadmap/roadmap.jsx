@@ -1,10 +1,14 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useCallback, useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { API_BASE_URL } from "../../api/config";
-import { getAuthToken, clearAuthSession } from "../../api/auth";
-import logo from "../../assets/octobyte-logo.jpeg";
-
-const STORAGE_KEY = "roadmapCompletedTopics";
+import { useRoadmapData } from "./useRoadmapData";
+import {
+  getStepId,
+  getStepTitle,
+  getStepTopics,
+  getTopicKey,
+  getTopicName,
+  getTopicPoints,
+} from "./roadmapUtils";
 
 const resourceTypes = [
   ["videos", "▶ Video lectures"],
@@ -21,154 +25,29 @@ const badgeStyle = {
   LOCKED: "bg-slate-100 text-slate-500",
 };
 
-function OctoByteLogo({ onClick }) {
-  return (
-    <div
-      onClick={onClick}
-      className="flex items-center gap-3 select-none cursor-pointer"
-    >
-      <img
-        src={logo}
-        alt="OctoByte Logo"
-        className="h-12 w-auto object-contain"
-      />
-    </div>
-  );
-}
-
 export default function Roadmap() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const track = searchParams.get("track") || "backend-development";
-  const storageKey = `${STORAGE_KEY}:${track}`;
 
-  // Roadmap data from backend
-  const [categories, setCategories] = useState([]);
-  const [completed, setCompleted] = useState([]);
-
-  // Loading and error states
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const {
+    categories,
+    completed,
+    error,
+    loadResources,
+    loading,
+    resourceError,
+    resourceLoading,
+    resources,
+    setResourceError,
+    toggleTopic,
+  } = useRoadmapData(track);
 
   // UI states
   const [openCategory, setOpenCategory] = useState(null);
   const [openStep, setOpenStep] = useState(null);
   const [openResource, setOpenResource] = useState(null);
   const [resourceType, setResourceType] = useState(null);
-
-  // Resource data cache: { `${topicKey}-${type}`: [ { title, url } ] }
-  const [resources, setResources] = useState({});
-  const [resourceLoading, setResourceLoading] = useState(null);
-  const [resourceError, setResourceError] = useState("");
-
-  // Helper to construct authorization headers
-  const getAuthHeaders = useCallback(() => {
-    const token = getAuthToken();
-    return {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    };
-  }, []);
-
-  // 1. Fetch roadmap structure and user progress on mount
-  useEffect(() => {
-    async function loadRoadmap() {
-      const token = getAuthToken();
-      if (!token) {
-        clearAuthSession();
-        navigate("/login");
-        return;
-      }
-
-      try {
-        setLoading(true);
-        setError("");
-
-        const headers = {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        };
-
-        const trackQuery = `track=${encodeURIComponent(track)}`;
-        const [roadmapRes, progressRes] = await Promise.all([
-          fetch(`${API_BASE_URL}/roadmap?${trackQuery}`, {
-            method: "GET",
-            headers,
-          }),
-          fetch(`${API_BASE_URL}/roadmap/progress?${trackQuery}`, {
-            method: "GET",
-            headers,
-          }),
-        ]);
-
-        if (roadmapRes.status === 401 || progressRes.status === 401) {
-          clearAuthSession();
-          navigate("/login");
-          return;
-        }
-
-        if (!roadmapRes.ok) {
-          throw new Error(`Roadmap API error: ${roadmapRes.status}`);
-        }
-
-        const roadmapData = await roadmapRes.json();
-        setCategories(roadmapData.categories || []);
-
-        if (progressRes.ok) {
-          const progressData = await progressRes.json();
-          const completedTopics = Array.isArray(progressData.completed)
-            ? progressData.completed
-            : [];
-          setCompleted(completedTopics);
-          localStorage.setItem(storageKey, JSON.stringify(completedTopics));
-        } else {
-          // Fallback to locally saved progress if progress endpoint returned non-OK status
-          try {
-            const saved = JSON.parse(localStorage.getItem(storageKey) || "[]");
-            setCompleted(Array.isArray(saved) ? saved : []);
-          } catch {
-            setCompleted([]);
-          }
-        }
-      } catch (err) {
-        console.error("Roadmap loading error:", err);
-        setError("Could not load roadmap. Please check backend connection.");
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    loadRoadmap();
-  }, [navigate, track, storageKey]);
-
-  // Helpers: normalize step and topic data from backend DTOs
-  const getStepId = useCallback((step) => {
-    return Array.isArray(step) ? step[0] : step.id;
-  }, []);
-
-  const getStepTitle = useCallback((step) => {
-    return Array.isArray(step) ? step[1] : step.title;
-  }, []);
-
-  const getStepTopics = useCallback((step) => {
-    return Array.isArray(step) ? step[2] : step.topics || [];
-  }, []);
-
-  const getTopicName = useCallback((topic) => {
-    return Array.isArray(topic) ? topic[0] : topic.name;
-  }, []);
-
-  const getTopicPoints = useCallback((topic) => {
-    return Array.isArray(topic) ? topic[1] : topic.points || [];
-  }, []);
-
-  const getTopicKey = useCallback((step, topic, index) => {
-    if (!Array.isArray(topic) && topic.id !== undefined && topic.id !== null) {
-      return String(topic.id);
-    }
-    const stepId = Array.isArray(step) ? step[0] : step.id;
-    return `${stepId}-${index}`;
-  }, []);
 
   // Flattened list of all steps across all categories for sequential prerequisite check
   const allSteps = useMemo(() => {
@@ -186,7 +65,7 @@ export default function Roadmap() {
         )
       );
     },
-    [completed, getStepTopics, getTopicKey]
+    [completed]
   );
 
   // Check whether a step is unlocked
@@ -203,7 +82,7 @@ export default function Roadmap() {
 
       return isStepDone(allSteps[currentIndex - 1]);
     },
-    [allSteps, getStepId, isStepDone]
+    [allSteps, isStepDone]
   );
 
   // Category status calculation
@@ -229,108 +108,6 @@ export default function Roadmap() {
     },
     [isStepDone, isStepUnlocked]
   );
-
-  // 2. Tick / untick a topic - connects to PUT /api/roadmap/progress/{topicKey}
-  const toggleTopic = async (topicKey) => {
-    const isCurrentlyDone = completed.includes(topicKey);
-    const newDone = !isCurrentlyDone;
-
-    // Optimistic UI update
-    const optimisticCompleted = newDone
-      ? [...completed, topicKey]
-      : completed.filter((k) => k !== topicKey);
-    setCompleted(optimisticCompleted);
-    localStorage.setItem(storageKey, JSON.stringify(optimisticCompleted));
-
-    try {
-      const token = getAuthToken();
-      if (!token) {
-        clearAuthSession();
-        navigate("/login");
-        return;
-      }
-
-      const res = await fetch(
-        `${API_BASE_URL}/roadmap/progress/${encodeURIComponent(topicKey)}?track=${encodeURIComponent(track)}`,
-        {
-          method: "PUT",
-          headers: getAuthHeaders(),
-          body: JSON.stringify({ done: newDone }),
-        }
-      );
-
-      if (res.status === 401) {
-        clearAuthSession();
-        navigate("/login");
-        return;
-      }
-
-      if (!res.ok) {
-        throw new Error(`Progress API error: ${res.status}`);
-      }
-
-      const data = await res.json();
-      if (data && Array.isArray(data.completed)) {
-        setCompleted(data.completed);
-        localStorage.setItem(storageKey, JSON.stringify(data.completed));
-      }
-    } catch (err) {
-      console.error("Failed to update progress on backend:", err);
-      // Revert optimistic update on server error
-      setCompleted(completed);
-      localStorage.setItem(storageKey, JSON.stringify(completed));
-    }
-  };
-
-  // 3. Fetch resources when user selects Videos / Docs / Courses for a topic
-  // Connects to GET /api/roadmap/topics/{topicKey}/resources?type={type}
-  async function loadResources(topicKey, type) {
-    const cacheKey = `${topicKey}-${type}`;
-
-    // Avoid duplicate fetching if already cached
-    if (resources[cacheKey]) return;
-
-    try {
-      setResourceLoading(cacheKey);
-      setResourceError("");
-
-      const token = getAuthToken();
-      if (!token) {
-        clearAuthSession();
-        navigate("/login");
-        return;
-      }
-
-      const res = await fetch(
-        `${API_BASE_URL}/roadmap/topics/${encodeURIComponent(topicKey)}/resources?type=${type}&track=${encodeURIComponent(track)}`,
-        {
-          method: "GET",
-          headers: getAuthHeaders(),
-        }
-      );
-
-      if (res.status === 401) {
-        clearAuthSession();
-        navigate("/login");
-        return;
-      }
-
-      if (!res.ok) {
-        throw new Error(`Resource API error: ${res.status}`);
-      }
-
-      const data = await res.json();
-      setResources((prev) => ({
-        ...prev,
-        [cacheKey]: Array.isArray(data) ? data : [],
-      }));
-    } catch (err) {
-      console.error("Resource loading error:", err);
-      setResourceError("Could not load resources.");
-    } finally {
-      setResourceLoading(null);
-    }
-  }
 
   const selectedCategory = categories.find((item) => item.id === openCategory);
 
