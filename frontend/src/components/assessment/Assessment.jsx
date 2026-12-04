@@ -139,8 +139,13 @@ export default function Assessment() {
 
   function optionStyle(key) {
     if (!selected) return 'border-slate-200 hover:border-[#7056ED]';
+    if (!answerResult) {
+      return key === selected
+        ? 'bg-purple-50 border-[#7056ED]'
+        : 'border-slate-200 opacity-50';
+    }
     if (answerResult && key === answerResult.correctAnswer) return 'bg-emerald-50 border-emerald-500';
-    if (key === selected && !answerResult?.correct) return 'bg-rose-50 border-rose-500';
+    if (key === selected && !answerResult.correct) return 'bg-rose-50 border-rose-500';
     return 'border-slate-200 opacity-50';
   }
 

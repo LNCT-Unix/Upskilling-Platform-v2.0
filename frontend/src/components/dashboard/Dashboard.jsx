@@ -56,7 +56,7 @@ export default function Dashboard() {
             </p>
             <button
               onClick={() => navigate("/skills")}
-              className="rounded-full border border-violet-600 py-2 font-semibold text-violet-600 hover:bg-violet-50 cursor-pointer"
+              className="rounded-full bg-violet-600 py-2 font-semibold text-white hover:bg-violet-700 cursor-pointer"
             >
               View skill graph
             </button>
