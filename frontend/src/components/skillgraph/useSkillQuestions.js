@@ -1,53 +1,44 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { fetchQuestionsBySkill } from "../../api/skillQuestions";
 
-export default function useSkillQuestions(skill) {
-  const [questions, setQuestions] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
+export default function useSkillQuestions() {
+  const [result, setResult] = useState({ skillId: null, questions: [], loading: false, error: null });
 
-  const retry = useCallback(async () => {
-    if (!skill) return;
-    setLoading(true);
-    setError(null);
+  const fetchForSkill = useCallback(async (skill) => {
+    const skillId = skill?.id || skill?.slug || null;
+    if (!skill) return [];
+    setResult({ skillId, questions: [], loading: true, error: null });
     try {
-      setQuestions((await fetchQuestionsBySkill(skill)) || []);
+      const questions = (await fetchQuestionsBySkill(skill)) || [];
+      if (questions.length !== 5) {
+        throw new Error("Exactly five questions are required to start this quick test.");
+      }
+      setResult({ skillId, questions, loading: false, error: null });
+      return questions;
     } catch (err) {
-      console.error("Error fetching skill questions:", err);
-      setError(err?.message || "Failed to fetch questions for this skill. Please try again.");
-    } finally {
-      setLoading(false);
+      const error = err?.message || "Failed to fetch questions for this skill. Please try again.";
+      setResult({ skillId, questions: [], loading: false, error });
+      throw err;
     }
-  }, [skill?.id]);
+  }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    if (!skill) {
-      setQuestions([]);
-      setLoading(false);
-      setError(null);
-      return undefined;
+  const retry = useCallback(async (skill) => {
+    try {
+      return await fetchForSkill(skill);
+    } catch {
+      return [];
     }
+  }, [fetchForSkill]);
 
-    setLoading(true);
-    setError(null);
-    fetchQuestionsBySkill(skill)
-      .then((result) => {
-        if (!cancelled) setQuestions(result || []);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        console.error("Error fetching skill questions:", err);
-        setError(err?.message || "Failed to fetch questions for this skill. Please try again.");
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [skill?.id]);
-
-  return { questions, loading, error, retry };
+  const matchesSkill = (skill) => result.skillId === (skill?.id || skill?.slug || null);
+  return {
+    questions: result.questions,
+    skillId: result.skillId,
+    loading: result.loading,
+    error: result.error,
+    fetchForSkill,
+    retry,
+    reset: () => setResult({ skillId: null, questions: [], loading: false, error: null }),
+    matchesSkill,
+  };
 }

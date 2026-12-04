@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight, RotateCcw } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 import { API_BASE_URL } from "../../api/config";
 import { clearAuthSession, getAuthToken } from "../../api/auth";
 import SkillCanvas from "./SkillCanvas";
@@ -10,8 +10,8 @@ import {
   CATEGORY_THEMES,
   DEFAULT_THEME,
   DEFAULT_TRACK_ID,
-  getRelatedSkillNames,
   getStatusCounts,
+  normalizeStatus,
 } from "./graphUtils";
 
 function EmptyState({ onDashboard }) {
@@ -139,73 +139,6 @@ function GraphHeader({ nodes, categories, category, onCategoryChange, onRefresh,
   );
 }
 
-function SkillDetails({ skill, nodes, edges, onStartAssessment }) {
-  const navigate = useNavigate();
-  const prerequisites = getRelatedSkillNames(skill, nodes, edges, "prerequisites");
-  const unlocks = getRelatedSkillNames(skill, nodes, edges, "unlocks");
-
-  function startAssessment() {
-    if (onStartAssessment) onStartAssessment();
-    else navigate("/assessment");
-  }
-
-  return (
-    <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <span className="text-xs font-semibold uppercase tracking-wider text-[#7056ED]">
-            Selected Skill Details
-          </span>
-          <h3 className="mt-1 text-2xl font-bold text-slate-800">{skill.name}</h3>
-        </div>
-        <button
-          onClick={startAssessment}
-          className="flex items-center gap-1.5 self-start rounded-full bg-[#7056ED] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#5f44e2] cursor-pointer shadow-md shadow-purple-500/20"
-        >
-          <span>Take Assessment</span>
-          <ArrowRight className="h-4 w-4" />
-        </button>
-      </div>
-      <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-100 bg-slate-50 p-4">
-          <span className="text-xs text-slate-500">Category</span>
-          <p className="mt-1 font-semibold text-slate-700">{skill.categoryName || "General"}</p>
-        </div>
-        <div className="rounded-xl border border-slate-100 bg-slate-50 p-4">
-          <span className="text-xs text-slate-500">Status</span>
-          <p className="mt-1 font-semibold text-slate-700">{skill.status || "LOCKED"}</p>
-        </div>
-        <div className="rounded-xl border border-slate-100 bg-slate-50 p-4">
-          <span className="text-xs text-slate-500">Mastery Score</span>
-          <p className="mt-1 font-semibold text-slate-700">
-            {Math.round(Number(skill.masteryScore ?? 0) * 100)}%
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-100 bg-slate-50 p-4">
-          <span className="text-xs text-slate-500">Difficulty</span>
-          <p className="mt-1 font-semibold text-slate-700">
-            {skill.difficultyLevel || "Unspecified"}
-          </p>
-        </div>
-      </div>
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <div className="rounded-xl border border-slate-100 bg-slate-50 p-4">
-          <span className="text-xs text-slate-500">Prerequisites</span>
-          <p className="mt-1 text-sm text-slate-700">
-            {prerequisites.length ? prerequisites.join(", ") : "None (Root Skill)"}
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-100 bg-slate-50 p-4">
-          <span className="text-xs text-slate-500">Directly Unlocks</span>
-          <p className="mt-1 text-sm text-slate-700">
-            {unlocks.length ? unlocks.join(", ") : "None (Terminal Skill)"}
-          </p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export default function SkillGraph({ onStartAssessment }) {
   const navigate = useNavigate();
   const [rawNodes, setRawNodes] = useState([]);
@@ -266,25 +199,34 @@ export default function SkillGraph({ onStartAssessment }) {
     () => visibleNodes.find((node) => node.id === selectedId) || rawNodes.find((node) => node.id === selectedId) || visibleNodes[0] || null,
     [visibleNodes, rawNodes, selectedId]
   );
-  const { questions, loading: questionsLoading, error: questionsError, retry } = useSkillQuestions(selectedNode);
+  const {
+    skillId: questionSkillId,
+    loading: questionsLoading,
+    error: questionsError,
+    fetchForSkill,
+    retry,
+  } = useSkillQuestions();
+  const questionStateMatchesSkill = questionSkillId === (selectedNode?.id || selectedNode?.slug);
 
   const selectNode = useCallback((id) => {
-    setSelectedId(id);
-    setIsQuestionModalOpen(true);
-  }, []);
+    const node = rawNodes.find((candidate) => candidate.id === id);
+    if (!node) return;
+    setSelectedId(node.id);
+    setIsQuestionModalOpen(normalizeStatus(node.status) === "LOCKED");
+  }, [rawNodes]);
 
-  const takeQuickTest = useCallback((node) => {
+  const takeQuickTest = useCallback(async (node) => {
     if (!node) return;
     if (onStartAssessment) {
       onStartAssessment(node);
       return;
     }
-    if (questions.length !== 5) return;
+    const quickTestQuestions = await fetchForSkill(node);
     const identifier = node.id || node.slug;
     navigate(`/milestone-assessment/${encodeURIComponent(identifier)}`, {
-      state: { quickTestQuestionIds: questions.map((question) => question.id) },
+      state: { quickTestQuestions, skillName: node.name },
     });
-  }, [navigate, onStartAssessment, questions]);
+  }, [fetchForSkill, navigate, onStartAssessment]);
 
   if (loading) {
     return <div className="flex min-h-[400px] flex-col items-center justify-center gap-3"><div className="h-9 w-9 animate-spin rounded-full border-3 border-violet-600 border-t-transparent" /><p className="text-sm font-medium text-slate-500">Loading your skill graph...</p></div>;
@@ -297,8 +239,15 @@ export default function SkillGraph({ onStartAssessment }) {
       <style>{`.skill-flow-wrapper .react-flow { background-color: #ffffff !important; color-scheme: light !important; --xy-background-color: #ffffff !important; --xy-background-color-default: #ffffff !important; --xy-edge-stroke-default: #94a3b8 !important; }.skill-flow-wrapper .react-flow__background { background-color: #ffffff !important; }`}</style>
       <GraphHeader nodes={rawNodes} categories={categories} category={selectedCategory} onCategoryChange={setSelectedCategory} onRefresh={loadGraph} onDashboard={() => navigate("/dashboard")} />
       <SkillCanvas nodes={visibleNodes} edges={visibleEdges} category={selectedCategory} selectedId={selectedNode?.id} onSelect={selectNode} />
-      <SkillQuestions skill={selectedNode} questions={questions} loading={questionsLoading} error={questionsError} retry={retry} onStart={takeQuickTest} modalOpen={isQuestionModalOpen} onClose={() => setIsQuestionModalOpen(false)} />
-      {selectedNode && <SkillDetails skill={selectedNode} nodes={rawNodes} edges={rawEdges} onStartAssessment={onStartAssessment} />}
+      <SkillQuestions
+        skill={selectedNode}
+        loading={questionStateMatchesSkill && questionsLoading}
+        error={questionStateMatchesSkill ? questionsError : null}
+        retry={retry}
+        onStart={takeQuickTest}
+        modalOpen={isQuestionModalOpen}
+        onClose={() => setIsQuestionModalOpen(false)}
+      />
     </div>
   );
 }

@@ -74,25 +74,6 @@ export function getStatusCounts(nodes) {
   );
 }
 
-export function getRelatedSkillNames(skill, nodes, edges, direction) {
-  if (!skill) return [];
-
-  const nodeById = new Map(nodes.map((node) => [node.id, node]));
-  const isPrerequisite = direction === "prerequisites";
-  return edges
-    .filter((edge) =>
-      isPrerequisite
-        ? edge.dependentSkillId === skill.id
-        : edge.prerequisiteSkillId === skill.id
-    )
-    .map((edge) =>
-      nodeById.get(
-        isPrerequisite ? edge.prerequisiteSkillId : edge.dependentSkillId
-      )?.name
-    )
-    .filter(Boolean);
-}
-
 export function calculateCategoryLayout(nodes, edges) {
   if (!nodes.length) return [];
 
