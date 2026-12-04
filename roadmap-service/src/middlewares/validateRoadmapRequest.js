@@ -32,7 +32,9 @@ function validateMilestoneFailedRequest(req, res, next) {
     requestId,
     score,
     totalQuestions,
-    wrongQuestions
+    wrongQuestions,
+    existingTopics,
+    existingResourceUrls
   } = req.body || {};
 
   if (
@@ -85,7 +87,7 @@ function validateMilestoneFailedRequest(req, res, next) {
     });
   }
 
-  for (const [key, val] of Object.entries({ wrongQuestions })) {
+  for (const [key, val] of Object.entries({ wrongQuestions, existingTopics, existingResourceUrls })) {
     if (val !== undefined && val !== null && !Array.isArray(val)) {
       return res.status(400).json({
         success: false,

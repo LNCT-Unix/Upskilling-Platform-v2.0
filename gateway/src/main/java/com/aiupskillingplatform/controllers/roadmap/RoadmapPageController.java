@@ -1,8 +1,10 @@
 package com.aiupskillingplatform.controllers.roadmap;
 
-import com.aiupskillingplatform.dto.roadmap.UpdateProgressRequestDTO;
+import com.aiupskillingplatform.dto.roadmap.*;
+import com.aiupskillingplatform.entities.User;
 import com.aiupskillingplatform.repositories.UserRepository;
-import com.aiupskillingplatform.services.roadmap.RoadmapServiceClient;
+import com.aiupskillingplatform.services.roadmap.RoadmapPageService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -11,50 +13,57 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.List;
+
 @RestController
 @RequestMapping("/api/roadmap")
 @RequiredArgsConstructor
 public class RoadmapPageController {
 
-    private final RoadmapServiceClient roadmapServiceClient;
+    private final RoadmapPageService roadmapPageService;
     private final UserRepository userRepository;
 
+    // 1. Get roadmap structure
     @GetMapping
-    public ResponseEntity<String> getRoadmapStructure(
+    public ResponseEntity<RoadmapStructureResponseDTO> getRoadmapStructure(
             @RequestParam(defaultValue = "backend-development") String track) {
-        return roadmapServiceClient.getStructure(track);
+        return ResponseEntity.ok(roadmapPageService.getRoadmapStructure(track));
     }
 
+    // 2. Get user's completed topics
     @GetMapping("/progress")
-    public ResponseEntity<String> getUserProgress(
+    public ResponseEntity<UserProgressResponseDTO> getUserProgress(
             @RequestParam(defaultValue = "backend-development") String track,
             Authentication authentication) {
-        return roadmapServiceClient.getProgress(track, getCurrentUserId(authentication));
+        User user = getCurrentUser(authentication);
+        return ResponseEntity.ok(roadmapPageService.getUserProgress(user.getId(), track));
     }
 
+    // 3. Mark topic done / not done
     @PutMapping("/progress/{topicKey}")
-    public ResponseEntity<String> updateProgress(
+    public ResponseEntity<UserProgressResponseDTO> updateProgress(
             @PathVariable String topicKey,
             @RequestParam(defaultValue = "backend-development") String track,
-            @RequestBody UpdateProgressRequestDTO request,
+            @Valid @RequestBody UpdateProgressRequestDTO request,
             Authentication authentication) {
-        return roadmapServiceClient.updateProgress(track, topicKey, getCurrentUserId(authentication), request);
+        User user = getCurrentUser(authentication);
+        return ResponseEntity.ok(roadmapPageService.updateProgress(user.getId(), track, topicKey, request.done()));
     }
 
+    // 4. Get resources for a topic
     @GetMapping("/topics/{topicKey}/resources")
-    public ResponseEntity<String> getTopicResources(
+    public ResponseEntity<List<TopicResourceResponseDTO>> getTopicResources(
             @PathVariable String topicKey,
             @RequestParam(required = false) String type,
             @RequestParam(required = false) String track) {
-        return roadmapServiceClient.getResources(track, topicKey, type);
+        return ResponseEntity.ok(roadmapPageService.getTopicResources(topicKey, type, track));
     }
 
-    private String getCurrentUserId(Authentication auth) {
+    private User getCurrentUser(Authentication auth) {
         if (auth == null || !auth.isAuthenticated() || auth instanceof AnonymousAuthenticationToken) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not authenticated");
         }
         return userRepository.findByEmail(auth.getName())
-                .map(user -> user.getId().toString())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
     }
 }

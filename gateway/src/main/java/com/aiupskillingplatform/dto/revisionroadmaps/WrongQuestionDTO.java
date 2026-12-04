@@ -1,3 +1,17 @@
 package com.aiupskillingplatform.dto.revisionroadmaps;
 
-public record WrongQuestionDTO(String questionText, String explanation, String difficulty, String topicName) {}
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class WrongQuestionDTO {
+    private String questionText;
+    private String explanation;
+    private String difficulty;
+    private String topicName;
+}

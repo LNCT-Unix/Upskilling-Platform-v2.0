@@ -14,7 +14,9 @@ async function handleMilestoneFailure(req, res) {
       requestId,
       score,
       totalQuestions,
-      wrongQuestions
+      wrongQuestions,
+      existingTopics,
+      existingResourceUrls
     } = req.body;
 
     const normalizedUserId = String(userId).trim();
@@ -54,7 +56,9 @@ async function handleMilestoneFailure(req, res) {
       requestId: normalizedRequestId,
       score: score ?? null,
       totalQuestions: totalQuestions ?? 8,
-      wrongQuestions: wrongQuestions || []
+      wrongQuestions: wrongQuestions || [],
+      existingTopics: existingTopics || [],
+      existingResourceUrls: existingResourceUrls || []
     });
 
     return res.status(201).json({ success: true, data: adaptation });

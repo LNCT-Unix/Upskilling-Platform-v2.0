@@ -1,6 +1,5 @@
 const { GoogleGenAI, Type } = require("@google/genai");
 const MilestoneAdaptation = require("../models/MilestoneAdaptation.js");
-const Roadmap = require("../models/Roadmap.js");
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
@@ -66,20 +65,6 @@ async function callGeminiJson(prompt, schema, userId, label) {
   } catch {
     throw createAiError("AI returned malformed JSON");
   }
-}
-
-async function getExistingRoadmap(skillName) {
-  const roadmaps = await Roadmap.find({ active: true }).select("categories").lean();
-  const steps = roadmaps.flatMap((roadmap) => roadmap.categories.flatMap((category) => category.steps))
-    .sort((a, b) => a.id - b.id);
-  const name = String(skillName || "").trim().toLowerCase();
-  const step = steps.find((item) => item.title.toLowerCase() === name)
-    || steps.find((item) => name.startsWith(item.title.toLowerCase()));
-  const topics = step?.topics || [];
-  return {
-    topics: topics.map(({ name: topicName, points }) => ({ name: topicName, points })),
-    resourceUrls: topics.flatMap((topic) => (topic.resources || []).map((resource) => resource.url))
-  };
 }
 
 const milestoneAdaptationSchema = {
@@ -209,10 +194,11 @@ async function generateMilestoneAdaptation({
   requestId = null,
   score = null,
   totalQuestions = 8,
-  wrongQuestions = []
+  wrongQuestions = [],
+  existingTopics = [],
+  existingResourceUrls = []
 }) {
   const displaySkill = skillName || skillSlug;
-  const existing = await getExistingRoadmap(skillName);
   const prompt = `
 You are an expert technical tutor helping a learner who failed a milestone test for a single skill.
 Do NOT generate a full multi-step career roadmap.
@@ -224,8 +210,8 @@ Generate ONLY a focused conceptual recovery plan for this failed milestone:
 Failed Milestone Skill: ${displaySkill} (slug: ${skillSlug})
 Score: ${score ?? "Not provided"} / ${totalQuestions}
 Questions Answered Incorrectly: ${JSON.stringify(wrongQuestions)}
-Existing Static Roadmap Topics for this Skill: ${JSON.stringify(existing.topics)}
-Already Seen Resource URLs (DO NOT repeat these URLs): ${JSON.stringify(existing.resourceUrls)}
+Existing Static Roadmap Topics for this Skill: ${JSON.stringify(existingTopics)}
+Already Seen Resource URLs (DO NOT repeat these URLs): ${JSON.stringify(existingResourceUrls)}
 
 Rules:
 - Focus strictly on "${displaySkill}" and the weak concepts shown in the missed questions.
@@ -236,7 +222,7 @@ Rules:
 `;
 
   const parsed = await callGeminiJson(prompt, milestoneAdaptationSchema, userId, "milestone-adaptation");
-  const { summary, topics, checklist } = validateAndSanitizeAdaptation(parsed, existing.resourceUrls);
+  const { summary, topics, checklist } = validateAndSanitizeAdaptation(parsed, existingResourceUrls);
 
   const scopeFilter = skillSlug ? { userId, skillSlug } : { userId, skillId };
   const saved = await MilestoneAdaptation.create({

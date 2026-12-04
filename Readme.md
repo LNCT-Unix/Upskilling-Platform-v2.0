@@ -1,6 +1,6 @@
 # octoByte — AI Upskilling Platform (v2.0)
 
-An adaptive technical upskilling platform that maps learner proficiency across a structured **Skill Directed Acyclic Graph (DAG)**, evaluates knowledge through **onboarding diagnostic assessments** and **8-question skill milestone tests**, tracks skill mastery in PostgreSQL, and uses a **Node.js + Google Gemini + MongoDB** service (`roadmap-service`) for the learning roadmap, learner roadmap progress, and targeted **milestone-failure recovery plans**.
+An adaptive technical upskilling platform that maps learner proficiency across a structured **Skill Directed Acyclic Graph (DAG)**, evaluates knowledge through **onboarding diagnostic assessments** and **8-question skill milestone tests**, tracks **skill unlock, mastery, and learning roadmap progress** in PostgreSQL, and uses a **Node.js + Google Gemini + MongoDB** microservice (`roadmap-service`) to generate targeted **milestone-failure recovery plans**.
 
 ---
 
@@ -24,7 +24,7 @@ An adaptive technical upskilling platform that maps learner proficiency across a
 
 ## System Architecture
 
-The platform connects a React 19 SPA (`frontend/`), a Spring Boot 4.1.2 Gateway (`gateway/`), PostgreSQL with Flyway (`V1`–`V29`), and an internal Node.js/Express 5 + MongoDB + Google Gemini service (`roadmap-service/`):
+The platform connects a React 19 SPA (`frontend/`), a Spring Boot 4.1.2 Gateway (`gateway/`), PostgreSQL with Flyway (`V1`–`V28`), and an internal Node.js/Express 5 + MongoDB + Google Gemini service (`roadmap-service/`):
 
 ```mermaid
 flowchart TB
@@ -48,14 +48,14 @@ flowchart TB
 
     subgraph RS["Roadmap Service — Node.js / Express 5 (:3000)"]
         IntAuth["verifyInternalAuth\n(x-internal-secret)"]
-        AdaptCtrl["roadmap controllers\nroadmap page + adaptations"]
+        AdaptCtrl["roadmapController\n/api/roadmaps/milestone-failed,\n/adaptations/me, /adaptations/:id/checklist"]
         WebhookCtrl["github.controller\nPOST /api/webhooks/github"]
         Gemini["@google/genai\n(gemini-2.5-flash)"]
     end
 
     subgraph DB["Data Stores"]
-        PG[("PostgreSQL + Flyway\nusers, tracks, skills, skill_dependencies,\nquestions, milestone_*, github_accounts,\nlinked_repositories")]
-        MG[("MongoDB (Mongoose)\nroadmaps, roadmap_progress,\nmilestone_adaptations")]
+        PG[("PostgreSQL + Flyway (V1–V28)\nusers, tracks, skills, skill_dependencies,\nquestions, milestone_*, roadmap_*,\ncategories, steps, topics, resources,\ngithub_accounts, linked_repositories")]
+        MG[("MongoDB (Mongoose)\nmilestone_adaptations")]
     end
 
     User --> Router
@@ -64,13 +64,12 @@ flowchart TB
     GH -. "OAuth2" .-> Sec
     GH -. "Webhook Push" .-> WebhookCtrl
     Sec --> AuthCtrl & GraphCtrl & AssessCtrl & RoadCtrl & RevCtrl & HealthCtrl
-    AuthCtrl & GraphCtrl & AssessCtrl --> PG
+    AuthCtrl & GraphCtrl & AssessCtrl & RoadCtrl --> PG
     RoadCtrl -- "On milestone fail" --> IntAuth
     RevCtrl -- "x-internal-secret" --> IntAuth
     IntAuth --> AdaptCtrl
     AdaptCtrl --> Gemini
     AdaptCtrl --> MG
-    RoadCtrl -- "roadmap page calls" --> IntAuth
 ```
 
 ---
@@ -129,7 +128,7 @@ Upskilling-Platform-v2.0/
 │       ├── main/resources/
 │       │   ├── application.properties
 │       │   ├── .env.example
-│       │   └── db/migration/           # Flyway SQL migrations V1 through V29
+│       │   └── db/migration/           # Flyway SQL migrations V1 through V28
 │       └── test/java/com/aiupskillingplatform/controllers/dag/ & services/dag/
 └── roadmap-service/                    # Express 5 + Mongoose + Google Gemini microservice (:3000)
     ├── Readme.md
@@ -286,22 +285,22 @@ sequenceDiagram
 
 ### 4. Static Learning Roadmap, Milestone Tests & AI Recovery Flow
 
-The learning roadmap curriculum, resources, and per-topic completion are now stored in MongoDB (`roadmaps` and `roadmap_progress`). The repeatable `npm run migrate:roadmap` command copies the existing PostgreSQL roadmap and progress into those collections. Skill DAGs and milestone attempts remain in PostgreSQL. When a learner completes a roadmap step or picks a skill from the Skill Graph, they take an **8-question Milestone Test** (`PASS_SCORE_THRESHOLD = 6` / `75%`):
+The learning roadmap curriculum (`categories`, `steps`, `topics`, `resources`) and per-topic completion (`user_progress`) are stored in PostgreSQL (`V20`, plus `V13`–`V19` and skill-level `skill_roadmaps`/`roadmap_nodes` from `V12`). When a learner completes a roadmap step or picks a skill from the Skill Graph, they take an **8-question Milestone Test** (`PASS_SCORE_THRESHOLD = 6` / `75%`):
 
 ```mermaid
 flowchart LR
     UI["Frontend\n(Roadmap.jsx & MilestoneAssessment.jsx)"]
     GW["Gateway\n(RoadmapPageController, MilestoneController,\nRevisionRoadmapsController)"]
-    PG[("PostgreSQL\nmilestone_*, user_skill_mastery")]
+    PG[("PostgreSQL\ncategories/steps/topics/resources,\nuser_progress, milestone_*, user_skill_mastery")]
     RS["roadmap-service (:3000)\nverifyInternalAuth -> roadmapController"]
     Gem["Google Gemini\n(gemini-2.5-flash)"]
-    MG[("MongoDB\nroadmaps, roadmap_progress,\nmilestone_adaptations")]
+    MG[("MongoDB\nmilestone_adaptations")]
 
-    UI -- "GET/PUT /api/roadmap*" --> GW --> RS --> MG
+    UI -- "GET/PUT /api/roadmap*" --> GW --> PG
     UI -- "POST /api/milestones/start\nPATCH answers / POST submit" --> GW
     GW -- "Grade 8 questions" --> PG
     GW -- "score >= 6: UNLOCKED + mastery_score" --> PG
-    GW -- "score < 6: POST /api/roadmaps/milestone-failed\n(user, score, missed questions)" --> RS
+    GW -- "score < 6: POST /api/roadmaps/milestone-failed\n(x-internal-secret + wrongQuestions + excluded URLs)" --> RS
     RS --> Gem --> MG
     UI -- "GET /api/revision-roadmaps/me\nPATCH /api/revision-roadmaps/:id/checklist" --> GW --> RS --> MG
 ```
@@ -312,7 +311,7 @@ Additionally, `roadmap-service` exposes `POST /api/webhooks/github` (bypassing `
 
 ## Database Schema (PostgreSQL + MongoDB)
 
-PostgreSQL schema and seed data are managed by Flyway migrations `V1` through `V29` in `gateway/src/main/resources/db/migration/` (with `spring.jpa.hibernate.ddl-auto=update` and `FlywayConfig` running `repair()` + `migrate()`). The roadmap page and its progress now run from MongoDB after the one-time import described in `roadmap-service/Readme.md`.
+PostgreSQL schema and seed data are managed by Flyway migrations `V1` through `V28` in `gateway/src/main/resources/db/migration/` (with `spring.jpa.hibernate.ddl-auto=update` and `FlywayConfig` running `repair()` + `migrate()`).
 
 ```mermaid
 erDiagram
@@ -354,16 +353,14 @@ erDiagram
     topics ||--o{ user_progress : "marked_in"
 ```
 
-- **PostgreSQL Migration Summary (`V1`–`V29`)**:
+- **PostgreSQL Migration Summary (`V1`–`V28`)**:
   - `V1`–`V11`: Core users/tracks/categories/skills/dependencies/questions/mastery/attempts schema, `backend-development` seed (33 skills, 30 edges), question bank, `status`/`role`/`confidence_score`/`evidence_count` columns.
   - `V12`: `skill_roadmaps`, `roadmap_nodes`, `user_roadmap_progress`.
-  - `V13`–`V20`: original SQL tables and seed data for the roadmap page (imported to MongoDB by `npm run migrate:roadmap`).
+  - `V13`–`V20`: `categories`, `steps`, `topics`, `resources`, `user_progress` tables and curated resources across all 6 categories.
   - `V21`: `users.github_id` column and unique constraint.
   - `V22`–`V27`: `milestone_questions`, `milestone_attempts`, `milestone_attempt_questions` tables, seeded 8+ questions per skill across all 33 skills, and FK fixes.
   - `V28`: `github_accounts` and `linked_repositories` tables.
-  - `V29`: scopes original roadmap categories to tracks.
 - **MongoDB (`roadmap-service`)**:
-  - `roadmaps` stores tracks, categories, steps, topics, and static resources; `roadmap_progress` stores per-user completion.
   - `milestone_adaptations` collection (`MilestoneAdaptation` schema): stores `userId`, `skillId`, `skillSlug`, `skillName`, `attemptId`, `requestId`, `score`, `totalQuestions`, `status` (`ACTIVE` / `ARCHIVED`), `percentComplete`, `summary`, `topics[]` (with alternative conceptual `resources[]`), `checklist[]`, and `generation` metadata.
 
 ---
@@ -374,7 +371,7 @@ erDiagram
 | :--- | :--- |
 | **Frontend** | React 19, Vite 6, React Router DOM v7, Tailwind CSS v4, `@xyflow/react` v13, Lucide React, Vitest + Testing Library |
 | **Gateway API** | Java 21, Spring Boot 4.1.2, Spring WebMVC, Spring Security + OAuth2 Client (GitHub), Spring Data JPA, JJWT `0.12.6`, Lombok |
-| **Databases & Migrations** | PostgreSQL + Flyway (`V1`–`V29`), MongoDB (Atlas/local) |
+| **Databases & Migrations** | PostgreSQL + Flyway (`V1`–`V28`), MongoDB (Atlas/local) |
 | **Roadmap Service** | Node.js (CommonJS), Express 5.3, Mongoose 9.13, `@google/genai` 3.6 (`gemini-2.5-flash`), CORS, dotenv |
 
 ---
@@ -456,7 +453,7 @@ Runs on `http://localhost:3000`.
    - `DAG_MASTERY_THRESHOLD=0.75`
    - `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` (required for GitHub OAuth2)
    - Optional overrides: `ROADMAP_SERVICE_BASE_URL` (default `http://localhost:3000`), `INTERNAL_API_KEY` (must match `roadmap-service/.env`), `app.oauth2.redirect-uri` (default `http://localhost:5173/oauth2/callback`)
-2. Start the Spring Boot gateway (Flyway automatically runs `V1`–`V29` on startup):
+2. Start the Spring Boot gateway (Flyway automatically runs `V1`–`V28` on startup):
    ```bash
    cd gateway
    ./mvnw spring-boot:run    # Windows PowerShell: .\mvnw.cmd spring-boot:run

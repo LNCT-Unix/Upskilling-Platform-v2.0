@@ -11,7 +11,7 @@ This document is the integration contract between the **Spring Boot Gateway (`ga
 | Service | Responsibility |
 | :--- | :--- |
 | **React Frontend** | Never calls `roadmap-service` directly. Calls Spring Boot with the user's JWT. |
-| **Spring Boot (`gateway`)** | Authenticates the user (JWT), validates failed milestone attempts and collects wrong questions from PostgreSQL, then calls `roadmap-service` with `x-internal-secret`. It proxies roadmap-page and adaptation requests. |
+| **Spring Boot (`gateway`)** | Authenticates the user (JWT), grades milestone attempts (`milestone_attempts`, `milestone_attempt_questions`, `questions`) in PostgreSQL, collects wrong questions + existing static topics/resource URLs for that skill, calls `roadmap-service` with `x-internal-secret`, and proxies adaptation read/checklist calls. |
 | **Node.js (`roadmap-service`)** | Verifies `x-internal-secret`, calls Google Gemini (`@google/genai`) with structured JSON output, validates HTTPS URLs & filters out already-seen URLs, stores versioned adaptations (`ACTIVE` / `ARCHIVED`) in MongoDB (`milestone_adaptations` collection), and updates checklist progress. |
 
 ---
@@ -65,6 +65,28 @@ Trigger this when a user submits a milestone assessment (`MilestoneService.submi
       "difficulty": "INTERMEDIATE",
       "topicName": "Bean lifecycle"
     }
+  ],
+  "existingTopics": [
+    {
+      "name": "IoC container",
+      "points": ["Inversion of control", "container role"]
+    },
+    {
+      "name": "BeanFactory",
+      "points": ["Lazy loading", "basic container"]
+    },
+    {
+      "name": "ApplicationContext",
+      "points": ["Features over BeanFactory", "configuration"]
+    },
+    {
+      "name": "Bean lifecycle",
+      "points": ["Instantiate", "initialize", "destroy", "callbacks"]
+    }
+  ],
+  "existingResourceUrls": [
+    "https://docs.spring.io/spring-framework/reference/core/beans/introduction.html",
+    "https://www.baeldung.com/inversion-control-and-dependency-injection-in-spring"
   ]
 }
 ```
@@ -79,6 +101,8 @@ Trigger this when a user submits a milestone assessment (`MilestoneService.submi
 | `score` | Optional | Number | Non-negative number (`>= 0`). |
 | `totalQuestions` | Optional | Number | Number `>= 1` (defaults to `8`). |
 | `wrongQuestions` | Optional | Array | Array of missed question objects/details (e.g. `questionText`, `explanation`, `difficulty`, `topicName`). |
+| `existingTopics` | Optional | Array | Static PostgreSQL `topics` (`name`, `points`) for this skill so Gemini focuses on the exact concepts. |
+| `existingResourceUrls` | Optional | Array of Strings | URLs from PostgreSQL `resources` table already shown to the user; Gemini is instructed not to repeat them, and validation filters them out when alternatives exist. |
 
 #### Responses
 * **`201 Created`** — New `ACTIVE` adaptation generated and saved; any prior `ACTIVE` adaptation for `(userId, skillSlug)` is automatically set to `ARCHIVED`.
@@ -363,8 +387,8 @@ All `4xx` and `5xx` errors follow this shape:
    - `score` ← `score` (`0..8`)
    - `totalQuestions` ← `total` (`8`)
    - `wrongQuestions` ← filter `attemptQuestions` where `!Boolean.TRUE.equals(maq.getIsCorrect())` and map `{ questionText, explanation, difficulty, topicName }` from `maq.getQuestion()` (`topicName` from `q.getNode().getTitle()` when present).
-   - The Node service loads the matching static topics and resource URLs from MongoDB, so the gateway only sends milestone attempt data.
-2. **HTTP Timeout:** `POST /api/roadmaps/milestone-failed` calls Gemini with a `45s` timeout on the Node.js side. Keep Spring Boot's `RestClient` read timeout at **>= 60 seconds** (currently `90s` in `RoadmapServiceClient`).
+   - `existingTopics` & `existingResourceUrls` ← query static `topics` (`RoadmapTopicRepository`) and `resources` (`RoadmapResourceRepository`) for the skill/step so Gemini avoids repeating already-seen resource URLs.
+2. **HTTP Timeout:** `POST /api/roadmaps/milestone-failed` calls Gemini with a `45s` timeout on the Node.js side. Keep Spring Boot's `RestClient` read timeout at **>= 60 seconds** (currently `90s` in `RevisionRoadmapsClient`).
 3. **Non-blocking / Failure Isolation:** If `roadmap-service` returns `502` or times out, log the warning and still return the graded `SubmitMilestoneResponse` (`passed = false`) so the user's test submission in PostgreSQL is never rolled back.
 4. **Idempotency:** Always pass `attemptId` (and/or a deterministic `requestId`); repeated calls for the same failed attempt return `200 OK` with the saved MongoDB document without invoking Gemini again.
 5. **Environment Config:** Ensure `gateway` (`roadmap.service.internal-secret`) and `roadmap-service` (`INTERNAL_API_KEY`) use the exact same secret sent in `x-internal-secret`.
