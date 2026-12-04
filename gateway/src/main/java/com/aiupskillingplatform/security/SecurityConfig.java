@@ -3,11 +3,14 @@ package com.aiupskillingplatform.security;
 
 import com.aiupskillingplatform.services.auth.GitHubOAuth2SuccessHandler;
 import com.aiupskillingplatform.services.auth.GitHubOAuth2UserService;
+
 import jakarta.servlet.DispatcherType;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -41,28 +44,59 @@ public class SecurityConfig {
         this.githubOAuth2SuccessHandler = githubOAuth2SuccessHandler;
     }
 
+    // Password Encoding
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder(12);
     }
 
+    // CORS Configuration
     @Bean
     public CorsConfigurationSource corsConfigurationSource(
-            @Value("${cors.allowed-origins:http://localhost:*,http://127.0.0.1:*}") String[] allowedOriginPatterns
+            @Value("${cors.allowed-origin-patterns:http://localhost:*,http://127.0.0.1:*,https://localhost:*,https://127.0.0.1:*,https://*.trycloudflare.com,https://*.ngrok-free.app,https://*.ngrok.app,https://*.ngrok.io,https://*.loca.lt}")
+            String[] allowedOriginPatterns
     ) {
+
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOriginPatterns(Arrays.asList(allowedOriginPatterns));
-        configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+
+        // Allowed frontend origins
+        configuration.setAllowedOriginPatterns(
+                Arrays.asList(allowedOriginPatterns)
+        );
+
+        // Allowed HTTP methods
+        configuration.setAllowedMethods(List.of(
+                "GET",
+                "POST",
+                "PUT",
+                "PATCH",
+                "DELETE",
+                "OPTIONS"
+        ));
+
+        // Allowed request headers
         configuration.setAllowedHeaders(List.of("*"));
-        configuration.setExposedHeaders(List.of("Authorization"));
+
+        // Headers accessible to frontend
+        configuration.setExposedHeaders(List.of(
+                "Authorization"
+        ));
+
+        // Support cookies and credentials
         configuration.setAllowCredentials(true);
+
+        // Cache preflight response for 1 hour
         configuration.setMaxAge(3600L);
 
-        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        UrlBasedCorsConfigurationSource source =
+                new UrlBasedCorsConfigurationSource();
+
         source.registerCorsConfiguration("/**", configuration);
+
         return source;
     }
 
+    // Spring Security Filter Chain
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
@@ -70,29 +104,51 @@ public class SecurityConfig {
     ) throws Exception {
 
         http
+
                 .csrf(csrf -> csrf.disable())
 
-                .cors(cors -> cors.configurationSource(corsConfigurationSource))
+                .cors(cors ->
+                        cors.configurationSource(corsConfigurationSource)
+                )
 
                 .sessionManagement(session ->
-                        session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
+                        session.sessionCreationPolicy(
+                                SessionCreationPolicy.IF_REQUIRED
+                        )
                 )
 
                 .securityContext(context ->
-                        context.securityContextRepository(new NullSecurityContextRepository())
+                        context.securityContextRepository(
+                                new NullSecurityContextRepository()
+                        )
                 )
 
                 .exceptionHandling(exception -> exception
+
                         .authenticationEntryPoint(
-                                new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)
+                                new HttpStatusEntryPoint(
+                                        HttpStatus.UNAUTHORIZED
+                                )
                         )
+
                         .accessDeniedHandler((request, response, ex) ->
-                                response.sendError(HttpStatus.FORBIDDEN.value())
+                                response.sendError(
+                                        HttpStatus.FORBIDDEN.value()
+                                )
                         )
                 )
 
                 .authorizeHttpRequests(auth -> auth
-                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+
+                        .dispatcherTypeMatchers(
+                                DispatcherType.ERROR
+                        ).permitAll()
+
+                        .requestMatchers(
+                                HttpMethod.OPTIONS,
+                                "/**"
+                        ).permitAll()
+
                         .requestMatchers(
                                 "/",
                                 "/api/auth/register",
@@ -106,16 +162,24 @@ public class SecurityConfig {
                                 "/api/auth/oauth2/exchange"
                         ).permitAll()
 
-                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                        .requestMatchers(
+                                "/api/admin/**"
+                        ).hasRole("ADMIN")
 
                         .anyRequest().authenticated()
                 )
 
                 .oauth2Login(oauth2 -> oauth2
+
                         .userInfoEndpoint(userInfo ->
-                                userInfo.userService(githubOAuth2UserService)
+                                userInfo.userService(
+                                        githubOAuth2UserService
+                                )
                         )
-                        .successHandler(githubOAuth2SuccessHandler)
+
+                        .successHandler(
+                                githubOAuth2SuccessHandler
+                        )
                 )
 
                 .addFilterBefore(
@@ -127,7 +191,8 @@ public class SecurityConfig {
     }
 
     @Bean
-    public FilterRegistrationBean<JwtAuthenticationFilter> jwtFilterRegistration() {
+    public FilterRegistrationBean<JwtAuthenticationFilter>
+    jwtFilterRegistration() {
 
         FilterRegistrationBean<JwtAuthenticationFilter> registration =
                 new FilterRegistrationBean<>(jwtAuthenticationFilter);

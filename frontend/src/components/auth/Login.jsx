@@ -1,7 +1,7 @@
 
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
-import { API_BASE_URL } from "../../api/config";
+import { API_BASE_URL, getBackendOrigin } from "../../api/config";
 import { setAuthSession } from "../../api/auth";
 
 function Login() {
@@ -60,12 +60,9 @@ function Login() {
   function handleGithubLogin() {
     setError("");
 
-    // Convert API base URL into backend origin
-    const backendOrigin = API_ROOT.replace(/\/api\/?$/, "");
-
     // Redirect browser to Spring Boot GitHub OAuth endpoint
     window.location.href =
-      `${backendOrigin}/oauth2/authorization/github`;
+      `${getBackendOrigin()}/oauth2/authorization/github`;
   }
 
   return (

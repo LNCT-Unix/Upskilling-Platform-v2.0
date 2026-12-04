@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { CheckCircle2, ExternalLink, Unlink } from "lucide-react";
-import { API_BASE_URL } from "../../api/config";
+import { API_BASE_URL, getBackendOrigin } from "../../api/config";
 import { getCurrentUser } from "../../api/auth";
 
 const GITHUB_STORAGE_KEY = "github_connection";
@@ -57,9 +57,8 @@ export default function GitHubConnect() {
 
   function handleGithubOAuth() {
     setError("");
-    const apiRoot = API_BASE_URL.replace(/\/+$/, "");
-    const backendOrigin = apiRoot.replace(/\/api\/?$/, "");
-    window.location.href = `${backendOrigin}/oauth2/authorization/github`;
+    window.location.href =
+      `${getBackendOrigin()}/oauth2/authorization/github`;
   }
 
   function handleConnectUsername(e) {
