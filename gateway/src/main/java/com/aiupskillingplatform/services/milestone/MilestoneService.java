@@ -31,6 +31,7 @@ public class MilestoneService {
     private final MilestoneAttemptRepository attemptRepository;
     private final MilestoneAttemptQuestionRepository attemptQuestionRepository;
     private final SkillRepository skillRepository;
+    private final RoadmapNodeRepository roadmapNodeRepository;
     private final UserSkillMasteryRepository masteryRepository;
     private final UserRepository userRepository;
     private final RevisionRoadmapsService revisionRoadmapsService;
@@ -275,6 +276,12 @@ public class MilestoneService {
 
     private Skill resolveSkill(StartMilestoneRequest request) {
         String identifier = firstNonBlank(request.getSkillId(), request.getSkillSlug());
+        if (identifier == null && hasText(request.getNodeId())) {
+            RoadmapNode node = resolveNode(request.getNodeId());
+            if (node.getRoadmap() != null && node.getRoadmap().getSkill() != null) {
+                return node.getRoadmap().getSkill();
+            }
+        }
         if (identifier == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "skillId or skillSlug is required");
         }
@@ -290,13 +297,29 @@ public class MilestoneService {
                         "Skill not found with slug: " + identifier));
     }
 
+    private RoadmapNode resolveNode(String nodeId) {
+        if (!hasText(nodeId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "nodeId is required");
+        }
+        String cleanId = nodeId.trim();
+        UUID uuid = tryParseUuid(cleanId);
+        if (uuid != null) {
+            return roadmapNodeRepository.findById(uuid)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                            "Roadmap node not found with id: " + cleanId));
+        }
+        return roadmapNodeRepository.findBySlug(cleanId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "Roadmap node not found with slug: " + cleanId));
+    }
+
     private StartMilestoneResponse buildStartResponse(MilestoneAttempt attempt, Skill skill) {
         return StartMilestoneResponse.builder()
                 .attemptId(attempt.getId().toString())
                 .skillId(skill.getId().toString())
                 .skillSlug(skill.getSlug())
                 .skillName(skill.getName())
-                .nodeId(null)
+                .nodeId(attempt.getNode() != null ? attempt.getNode().getId().toString() : null)
                 .attemptNumber(attempt.getAttemptNumber())
                 .totalQuestions(QUESTIONS_PER_ATTEMPT)
                 .status(attempt.getStatus())

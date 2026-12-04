@@ -13,4 +13,8 @@ public interface MilestoneQuestionRepository extends JpaRepository<MilestoneQues
     List<MilestoneQuestion> findBySkillIdAndIsActiveTrue(UUID skillId);
 
     long countBySkillIdAndIsActiveTrue(UUID skillId);
+
+    List<MilestoneQuestion> findByNodeIdAndIsActiveTrue(UUID nodeId);
+
+    List<MilestoneQuestion> findByNodeIdInAndIsActiveTrue(List<UUID> nodeIds);
 }
