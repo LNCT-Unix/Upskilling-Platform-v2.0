@@ -63,7 +63,7 @@ INTERNAL_API_KEY=your_shared_internal_secret
 
 ## Move the existing roadmap data to MongoDB
 
-Before switching the gateway to the MongoDB endpoints, run the one-time, repeatable import from the existing PostgreSQL database. Set `ROADMAP_SOURCE_PG_URL` in the environment to the gateway database URL and set `MONGODB_URI` in `.env`, then run:
+Before switching the gateway to the MongoDB endpoints, run the one-time, repeatable import from the existing PostgreSQL database. Create `roadmap-service/.env` from `.env.example` and set `MONGODB_URI` to a reachable destination MongoDB database (the example uses local MongoDB). Set `ROADMAP_SOURCE_PG_URL` in the environment to the gateway PostgreSQL URL, then run:
 
 ```bash
 npm run migrate:roadmap

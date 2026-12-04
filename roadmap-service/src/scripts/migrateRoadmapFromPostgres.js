@@ -5,11 +5,21 @@ const Roadmap = require("../models/Roadmap.js");
 const RoadmapProgress = require("../models/RoadmapProgress.js");
 
 async function migrate() {
-  if (!process.env.ROADMAP_SOURCE_PG_URL) throw new Error("Set ROADMAP_SOURCE_PG_URL to the current gateway PostgreSQL URL");
-  const postgres = new Pool({ connectionString: process.env.ROADMAP_SOURCE_PG_URL });
-  await mongoose.connect(process.env.MONGODB_URI);
+  const sourcePostgresUrl = process.env.ROADMAP_SOURCE_PG_URL?.trim();
+  if (!sourcePostgresUrl) {
+    throw new Error("Set ROADMAP_SOURCE_PG_URL to the current gateway PostgreSQL URL");
+  }
+
+  const mongoUri = process.env.MONGODB_URI?.trim();
+  if (!mongoUri) {
+    throw new Error("Set MONGODB_URI to the destination MongoDB connection string in roadmap-service/.env");
+  }
+
+  const postgres = new Pool({ connectionString: sourcePostgresUrl });
 
   try {
+    await mongoose.connect(mongoUri);
+
     const { rows: tracks } = await postgres.query(
       "SELECT id, name, slug, is_active AS active FROM tracks WHERE is_active = TRUE"
     );
