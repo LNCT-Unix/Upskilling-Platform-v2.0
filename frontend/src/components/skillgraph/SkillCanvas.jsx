@@ -3,7 +3,6 @@ import {Background,BackgroundVariant,Handle,MarkerType,Panel,
   Position,ReactFlow,ReactFlowProvider,useReactFlow,useViewport,} from "@xyflow/react";
 import {
   CheckCircle2,
-  HelpCircle,
   Lock,
   Maximize2,
   Unlock,
@@ -35,20 +34,20 @@ function SkillCardNode({ data, id }) {
   function renderStatus() {
     if (isMastered(status)) {
       return (
-        <span className="flex items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+        <span className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
           <CheckCircle2 className="h-3 w-3" /> Done
         </span>
       );
     }
     if (isUnlocked(status)) {
       return (
-        <span className="flex items-center gap-1 rounded-md bg-purple-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#7056ED]">
-          <Unlock className="h-3 w-3" /> Open
+        <span className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-purple-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#7056ED]">
+          <Unlock className="h-4 w-4 -scale-x-100" /> Unlocked
         </span>
       );
     }
     return (
-      <span className="flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
+      <span className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
         <Lock className="h-3 w-3" /> Locked
       </span>
     );
@@ -68,18 +67,15 @@ function SkillCardNode({ data, id }) {
       <div className={`flex w-14 shrink-0 items-center justify-center rounded-l-2xl ${theme.accent} text-white shadow-inner`}>
         <Icon className="h-6 w-6 drop-shadow-sm" />
       </div>
-      <div className="flex flex-1 flex-col justify-between p-3.5">
-        <div className="flex items-center justify-between gap-1">
-          <span className="truncate text-[10px] font-bold uppercase tracking-wider text-slate-400">{categoryName}</span>
+      <div className="flex min-w-0 flex-1 flex-col justify-between p-3.5">
+        <div className="flex min-w-0 items-center gap-1">
+          <span className="min-w-0 flex-1 truncate text-[10px] font-bold uppercase tracking-wider text-slate-400">{categoryName}</span>
           {renderStatus()}
         </div>
         <h4 className="mt-1 line-clamp-1 text-sm font-bold text-slate-800" title={name}>{name}</h4>
         <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2 text-xs">
           <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${difficultyClass}`}>
             {difficultyLevel || "BEGINNER"}
-          </span>
-          <span className="flex items-center gap-1 rounded-full bg-purple-50 px-2 py-0.5 text-[10px] font-bold text-[#7056ED] border border-purple-100">
-            <HelpCircle className="h-3 w-3" /> 5 Questions
           </span>
         </div>
       </div>
