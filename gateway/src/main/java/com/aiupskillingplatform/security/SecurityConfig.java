@@ -56,14 +56,11 @@ public class SecurityConfig {
             @Value("${cors.allowed-origin-patterns:http://localhost:*,http://127.0.0.1:*,https://localhost:*,https://127.0.0.1:*,https://*.trycloudflare.com,https://*.ngrok-free.app,https://*.ngrok.app,https://*.ngrok.io,https://*.loca.lt}")
             String[] allowedOriginPatterns
     ) {
-
         CorsConfiguration configuration = new CorsConfiguration();
-
         // Allowed frontend origins
         configuration.setAllowedOriginPatterns(
                 Arrays.asList(allowedOriginPatterns)
         );
-
         // Allowed HTTP methods
         configuration.setAllowedMethods(List.of(
                 "GET",
@@ -73,26 +70,19 @@ public class SecurityConfig {
                 "DELETE",
                 "OPTIONS"
         ));
-
         // Allowed request headers
         configuration.setAllowedHeaders(List.of("*"));
-
         // Headers accessible to frontend
         configuration.setExposedHeaders(List.of(
                 "Authorization"
         ));
-
         // Support cookies and credentials
         configuration.setAllowCredentials(true);
-
         // Cache preflight response for 1 hour
         configuration.setMaxAge(3600L);
-
         UrlBasedCorsConfigurationSource source =
                 new UrlBasedCorsConfigurationSource();
-
         source.registerCorsConfiguration("/**", configuration);
-
         return source;
     }
 
@@ -159,7 +149,9 @@ public class SecurityConfig {
                                 "/api/tracks/**",
                                 "/api/roadmaps/**",
                                 "/api/health",
-                                "/api/auth/oauth2/exchange"
+                                "/error",
+                                "/api/auth/oauth2/exchange",
+                                "/favicon.ico"
                         ).permitAll()
 
                         .requestMatchers(

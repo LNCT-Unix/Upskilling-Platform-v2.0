@@ -141,69 +141,31 @@ export default function Roadmap() {
     loadRoadmap();
   }, [navigate, track, storageKey]);
 
-  // Helpers: normalize step and topic data from backend DTOs
-  const getStepId = useCallback((step) => {
-    return Array.isArray(step) ? step[0] : step.id;
-  }, []);
-
-  const getStepTitle = useCallback((step) => {
-    return Array.isArray(step) ? step[1] : step.title;
-  }, []);
-
-  const getStepTopics = useCallback((step) => {
-    return Array.isArray(step) ? step[2] : step.topics || [];
-  }, []);
-
-  const getTopicName = useCallback((topic) => {
-    return Array.isArray(topic) ? topic[0] : topic.name;
-  }, []);
-
-  const getTopicPoints = useCallback((topic) => {
-    return Array.isArray(topic) ? topic[1] : topic.points || [];
-  }, []);
-
-  const getTopicKey = useCallback((step, topic, index) => {
-    if (!Array.isArray(topic) && topic.id !== undefined && topic.id !== null) {
-      return String(topic.id);
-    }
-    const stepId = Array.isArray(step) ? step[0] : step.id;
-    return `${stepId}-${index}`;
-  }, []);
-
-  // Flattened list of all steps across all categories for sequential prerequisite check
   const allSteps = useMemo(() => {
     return categories.flatMap((category) => category.steps || []);
   }, [categories]);
 
-  // Check whether all topics in a given step are completed
   const isStepDone = useCallback(
     (step) => {
-      const topics = getStepTopics(step);
+      const topics = step.topics || [];
       return (
         topics.length > 0 &&
-        topics.every((topic, index) =>
-          completed.includes(getTopicKey(step, topic, index))
-        )
+        topics.every((topic) => completed.includes(String(topic.id)))
       );
     },
-    [completed, getStepTopics, getTopicKey]
+    [completed]
   );
 
-  // Check whether a step is unlocked
-  // The very first step is unlocked by default; every subsequent step unlocks after its predecessor is completed.
   const isStepUnlocked = useCallback(
     (step) => {
-      const currentId = getStepId(step);
-      const currentIndex = allSteps.findIndex(
-        (item) => String(getStepId(item)) === String(currentId)
-      );
+      const currentIndex = allSteps.findIndex((item) => item.id === step.id);
 
       if (currentIndex === 0) return true;
       if (currentIndex === -1) return false;
 
       return isStepDone(allSteps[currentIndex - 1]);
     },
-    [allSteps, getStepId, isStepDone]
+    [allSteps, isStepDone]
   );
 
   // Category status calculation
@@ -448,9 +410,9 @@ export default function Roadmap() {
 
             <div className="space-y-4">
               {(selectedCategory.steps || []).map((step) => {
-                const id = getStepId(step);
-                const title = getStepTitle(step);
-                const topics = getStepTopics(step);
+                const id = step.id;
+                const title = step.title;
+                const topics = step.topics || [];
                 const allTopicsCompleted = isStepDone(step);
 
                 const status = getStepStatus(step);
@@ -488,10 +450,10 @@ export default function Roadmap() {
                     {/* Topics */}
                     {isOpen && (
                       <div className="px-5 pb-5 space-y-2">
-                        {topics.map((topic, index) => {
-                          const name = getTopicName(topic);
-                          const points = getTopicPoints(topic);
-                          const key = getTopicKey(step, topic, index);
+                        {topics.map((topic) => {
+                          const name = topic.name;
+                          const points = topic.points || [];
+                          const key = String(topic.id);
 
                           const done = completed.includes(key);
                           const resourcesOpen = openResource === key;
@@ -513,9 +475,7 @@ export default function Roadmap() {
                                   </p>
 
                                   <p className="text-xs text-slate-600">
-                                    {Array.isArray(points)
-                                      ? points.join(" · ")
-                                      : ""}
+                                    {points.join(" · ")}
                                   </p>
                                 </div>
 
@@ -644,7 +604,7 @@ export default function Roadmap() {
                                   state: {
                                     stepId: id,
                                     stepTitle: title,
-                                    topics: topics.map((topic) => getTopicName(topic)),
+                                    topics: topics.map((topic) => topic.name),
                                   },
                                 });
                               }}

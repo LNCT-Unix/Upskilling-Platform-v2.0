@@ -4,8 +4,8 @@ import com.aiupskillingplatform.dto.revisionroadmaps.GenerateRevisionRoadmapRequ
 import com.aiupskillingplatform.dto.revisionroadmaps.UpdateRevisionChecklistRequest;
 import com.aiupskillingplatform.entities.User;
 import com.aiupskillingplatform.repositories.UserRepository;
+import com.aiupskillingplatform.services.roadmap.RoadmapServiceClient;
 import com.aiupskillingplatform.services.roadmap.RevisionRoadmapsService;
-import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -21,6 +21,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class RevisionRoadmapsController {
 
     private final RevisionRoadmapsService revisionRoadmapsService;
+    private final RoadmapServiceClient roadmapServiceClient;
     private final UserRepository userRepository;
 
     @PostMapping(value = "/milestone-failed", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -40,7 +41,7 @@ public class RevisionRoadmapsController {
             Authentication authentication
     ) {
         User user = getAuthenticatedUser(authentication);
-        return revisionRoadmapsService.getMyRevisionRoadmaps(user.getId(), skillSlug, skillId, includeArchived);
+        return roadmapServiceClient.getAdaptations(user.getId().toString(), skillSlug, skillId, includeArchived);
     }
 
     @PatchMapping(
@@ -50,11 +51,11 @@ public class RevisionRoadmapsController {
     )
     public ResponseEntity<String> updateChecklistItem(
             @PathVariable String adaptationId,
-            @Valid @RequestBody UpdateRevisionChecklistRequest request,
+            @RequestBody UpdateRevisionChecklistRequest request,
             Authentication authentication
     ) {
         User user = getAuthenticatedUser(authentication);
-        return revisionRoadmapsService.updateChecklistItem(adaptationId, user.getId(), request);
+        return roadmapServiceClient.updateChecklist(adaptationId, user.getId().toString(), request);
     }
 
     private User getAuthenticatedUser(Authentication auth) {

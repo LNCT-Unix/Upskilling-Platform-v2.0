@@ -15,7 +15,10 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.HashMap;
 import java.util.Map;
 
-@RestControllerAdvice(basePackages = "com.aiupskillingplatform.controllers.dag")
+@RestControllerAdvice(basePackages = {
+        "com.aiupskillingplatform.controllers.dag",
+        "com.aiupskillingplatform.controllers.roadmap"
+})
 public class DagExceptionHandler {
 
     @ExceptionHandler(EntityNotFoundException.class)

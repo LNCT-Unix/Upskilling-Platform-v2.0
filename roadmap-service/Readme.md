@@ -1,13 +1,13 @@
 # Roadmap Service (`roadmap-service`)
 
-Internal Node.js (Express + Mongoose + Google Gemini) microservice for the Upskilling Platform. Because the main learning roadmap is static in PostgreSQL, `roadmap-service` adapts dynamically when a learner fails a skill milestone test—generating a focused recovery plan with study topics, alternative conceptual resources, and a trackable checklist stored in MongoDB.
+Internal Node.js (Express + Mongoose + Google Gemini) service for the Upskilling Platform. It owns the roadmap page, learner progress, resources, and generated milestone recovery plans in MongoDB. Spring Boot remains the authenticated gateway and the source of milestone attempt records.
 
 ---
 
 ## Tech Stack
 - **Runtime:** Node.js (CommonJS)
 - **Framework:** Express 5
-- **Database:** MongoDB via Mongoose (`milestone_adaptations` collection)
+- **Database:** MongoDB via Mongoose (`roadmaps`, `roadmap_progress`, and `milestone_adaptations` collections)
 - **AI:** Google Gemini via `@google/genai` (structured JSON output)
 
 ---
@@ -21,14 +21,19 @@ roadmap-service/
 │   ├── config/
 │   │   └── db.js                             # MongoDB connection helper
 │   ├── controllers/
-│   │   └── roadmapController.js              # handleMilestoneFailure, getMilestoneAdaptations, updateAdaptationChecklist
+│   │   ├── roadmapController.js              # Revision plans and checklist updates
+│   │   └── roadmapPageController.js          # Roadmap structure, progress, and resources
 │   ├── middlewares/
 │   │   ├── verifyInternalAuth.js             # Timing-safe x-internal-secret check
 │   │   └── validateRoadmapRequest.js         # Request validation & requireUserId middleware
 │   ├── models/
-│   │   └── MilestoneAdaptation.js            # Versioned failed-milestone topics, alternative resources & checklist
+│   │   ├── MilestoneAdaptation.js            # Generated recovery plans
+│   │   ├── Roadmap.js                        # Static roadmap data by track
+│   │   └── RoadmapProgress.js                # Learner topic completion
 │   ├── routes/
 │   │   └── roadmapRoutes.js                  # /api/roadmaps/* routes
+│   ├── scripts/
+│   │   └── migrateRoadmapFromPostgres.js      # One-time SQL-to-MongoDB import
 │   ├── services/
 │   │   └── aiService.js                      # Gemini prompt/schema, URL & checklist sanitization, archiving
 │   └── webhooks/
@@ -56,6 +61,16 @@ INTERNAL_API_KEY=your_shared_internal_secret
 
 ---
 
+## Move the existing roadmap data to MongoDB
+
+Before switching the gateway to the MongoDB endpoints, run the one-time, repeatable import from the existing PostgreSQL database. Set `ROADMAP_SOURCE_PG_URL` in the environment to the gateway database URL and set `MONGODB_URI` in `.env`, then run:
+
+```bash
+npm run migrate:roadmap
+```
+
+The import copies active roadmap tracks, categories, steps, topics, resources, and learner progress. It does not delete PostgreSQL data. `ROADMAP_SOURCE_PG_URL` is only needed for this import; normal service requests use MongoDB.
+
 ## Running Locally & Testing
 
 ```bash
@@ -80,6 +95,10 @@ All `/api/roadmaps/*` routes require `x-internal-secret: <INTERNAL_API_KEY>`.
 | `POST` | `/api/roadmaps/milestone-failed` | Generate a focused study plan, alternative conceptual resources, and checklist when a learner fails a milestone test (idempotent on `requestId` / `attemptId`). |
 | `GET` | `/api/roadmaps/adaptations/me` | Fetch the latest `ACTIVE` adaptation for `skillSlug`/`skillId`, or all `ACTIVE` adaptations for `userId`. |
 | `PATCH` | `/api/roadmaps/adaptations/:adaptationId/checklist` | Toggle a checklist item (`completed: true/false`) and recalculate `percentComplete`. |
+| `GET` | `/api/roadmaps/page?track=<slug>` | Read the roadmap structure from MongoDB. |
+| `GET` | `/api/roadmaps/page/progress?track=<slug>` | Read the learner's completed topics. |
+| `PUT` | `/api/roadmaps/page/progress/:topicKey?track=<slug>` | Mark a topic done or not done. |
+| `GET` | `/api/roadmaps/page/topics/:topicKey/resources?track=<slug>&type=<type>` | Read a topic's learning resources. |
 
 ### Public Health & Webhook Endpoints
 
