@@ -48,4 +48,8 @@ node_modules/
 **/node_modules/
 /.logs
 frontend/src/test/MilestoneAssessment.test.jsx
-frontend/src/test/MilestoneAssessment.test.jsx
+
+### Local milestone guides & diagrams (do not commit) ###
+MILESTONE_FUNCTION_CALLS_GUIDE.pdf
+MILESTONE_WORKFLOW_DIAGRAM.png
+MILESTONE_API_WORKFLOW.pdf
