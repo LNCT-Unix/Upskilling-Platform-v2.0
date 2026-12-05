@@ -1,7 +1,6 @@
 package com.aiupskillingplatform.services.dag;
 
 import com.aiupskillingplatform.dto.dag.SkillDependencyResponseDTO;
-import com.aiupskillingplatform.dto.dag.SkillResponseDTO;
 import com.aiupskillingplatform.entities.Skill;
 import com.aiupskillingplatform.entities.SkillDependency;
 import com.aiupskillingplatform.repositories.SkillDependencyRepository;
@@ -11,8 +10,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -68,30 +65,5 @@ public class SkillDependencyService {
             throw new EntityNotFoundException("Skill dependency not found: " + dependencyId);
         }
         dependencyRepository.deleteById(dependencyId);
-    }
-
-    @Transactional(readOnly = true)
-    public List<SkillResponseDTO> getPrerequisites(UUID skillId) {
-        skillRepository.findByIdAndActiveTrue(skillId)
-                .orElseThrow(() -> new EntityNotFoundException("Skill not found or inactive: " + skillId));
-
-        List<Skill> prerequisites = dependencyRepository.findPrerequisitesBySkillId(skillId);
-        List<SkillResponseDTO> response = new ArrayList<>();
-
-        for (Skill skill : prerequisites) {
-            if (skill.isActive()) {
-                response.add(new SkillResponseDTO(
-                        skill.getId(),
-                        skill.getName(),
-                        skill.getSlug(),
-                        skill.getDescription(),
-                        skill.getDifficultyLevel(),
-                        skill.getSortOrder(),
-                        skill.isActive()
-                ));
-            }
-        }
-
-        return response;
     }
 }

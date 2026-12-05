@@ -18,9 +18,6 @@ public interface SkillDependencyRepository extends JpaRepository<SkillDependency
 
     List<SkillDependency> findByDependentSkill(Skill dependentSkill);
 
-    @Query("SELECT sd.prerequisiteSkill FROM SkillDependency sd WHERE sd.dependentSkill.id = :skillId")
-    List<Skill> findPrerequisitesBySkillId(@Param("skillId") UUID skillId);
-
     List<SkillDependency> findByPrerequisiteSkillId(UUID prerequisiteSkillId);
 
     List<SkillDependency> findByPrerequisiteSkill(Skill prerequisiteSkill);

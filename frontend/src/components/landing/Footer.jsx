@@ -75,13 +75,13 @@ export default function Footer({ setActiveSection }) {
         <div className="pt-8 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-4">
           <p>© {new Date().getFullYear()} octoByte. All rights reserved.</p>
           <div className="flex items-center gap-6">
-            <a href="#privacy" className="hover:text-slate-600 transition-colors">
+            <a href="/privacy-policy" className="hover:text-slate-600 transition-colors">
               Privacy Policy
             </a>
-            <a href="#terms" className="hover:text-slate-600 transition-colors">
+            <a href="/terms-of-service" className="hover:text-slate-600 transition-colors">
               Terms of Service
             </a>
-            <a href="#cookies" className="hover:text-slate-600 transition-colors">
+            <a href="/cookie-policy" className="hover:text-slate-600 transition-colors">
               Cookie Settings
             </a>
           </div>

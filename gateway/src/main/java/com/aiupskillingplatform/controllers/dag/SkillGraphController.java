@@ -16,7 +16,7 @@ public class SkillGraphController {
 
     private final SkillGraphService skillGraphService;
 
-    // Static graph: available without authentication
+    // Static graph
     @GetMapping("/api/tracks/{trackId}/graph")
     public ResponseEntity<SkillGraphResponseDTO> getStaticGraph(
             @PathVariable UUID trackId
@@ -26,7 +26,7 @@ public class SkillGraphController {
         );
     }
 
-    // Personalized graph: requires authenticated user
+    // Personalized graph
     @GetMapping("/api/progress/tracks/{trackId}/graph")
     public ResponseEntity<SkillGraphResponseDTO> getProgressGraph(
             @PathVariable UUID trackId,
