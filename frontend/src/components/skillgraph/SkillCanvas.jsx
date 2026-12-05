@@ -9,46 +9,60 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { CATEGORY_THEMES, DEFAULT_THEME, calculateCategoryLayout, isMastered, isUnlocked } from "./graphUtils";
+import { calculateCategoryLayout, isMastered, isUnlocked } from "./graphUtils";
 import "@xyflow/react/dist/style.css";
+
+function formatDifficulty(level) {
+  const value = (level || "BEGINNER").toLowerCase();
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
 
 function SkillCardNode({ data, id }) {
   const {
     name,
-    categoryName,
     difficultyLevel,
     status = "LOCKED",
     selected,
     onNodeSelect,
   } = data;
-  const theme = CATEGORY_THEMES[categoryName] || DEFAULT_THEME;
-  const Icon = theme.icon;
-  const difficultyClasses = {
-    BEGINNER: "text-emerald-700 bg-emerald-50 border-emerald-200/80",
-    INTERMEDIATE: "text-amber-700 bg-amber-50 border-amber-200/80",
-    ADVANCED: "text-rose-700 bg-rose-50 border-rose-200/80",
-  };
-  const difficultyClass =
-    difficultyClasses[difficultyLevel] || difficultyClasses.INTERMEDIATE;
+
+  const mastered = isMastered(status);
+  const unlocked = isUnlocked(status);
+
+  let cardStyle =
+    "border border-slate-200 bg-slate-50/80 hover:border-slate-300 hover:bg-white";
+  if (selected) {
+    cardStyle =
+      "border border-violet-600 bg-white ring-2 ring-violet-500/25 shadow-md";
+  } else if (mastered) {
+    cardStyle =
+      "border border-emerald-200 bg-white shadow-xs hover:border-emerald-300 hover:shadow-sm";
+  } else if (unlocked) {
+    cardStyle =
+      "border border-violet-200 bg-white shadow-xs hover:border-violet-300 hover:shadow-sm";
+  }
 
   function renderStatus() {
-    if (isMastered(status)) {
+    if (mastered) {
       return (
-        <span className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
-          <CheckCircle2 className="h-3 w-3" /> Done
+        <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-emerald-600">
+          <CheckCircle2 className="h-3.5 w-3.5" />
+          Mastered
         </span>
       );
     }
-    if (isUnlocked(status)) {
+    if (unlocked) {
       return (
-        <span className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-purple-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#7056ED]">
-          <Unlock className="h-4 w-4 -scale-x-100" /> Unlocked
+        <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-violet-600">
+          <Unlock className="h-3.5 w-3.5" />
+          Unlocked
         </span>
       );
     }
     return (
-      <span className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
-        <Lock className="h-3 w-3" /> Locked
+      <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-slate-400">
+        <Lock className="h-3 w-3" />
+        Locked
       </span>
     );
   }
@@ -56,28 +70,33 @@ function SkillCardNode({ data, id }) {
   return (
     <div
       onClick={() => onNodeSelect?.(id || data.id)}
-      className={`group relative flex w-[280px] min-h-[100px] items-stretch rounded-2xl bg-white transition-all duration-150 cursor-pointer ${
-        selected
-          ? "ring-2 ring-[#7056ED] shadow-xl shadow-purple-500/15 border-transparent scale-[1.02]"
-          : "border border-slate-200/90 shadow-[0_4px_16px_rgba(0,0,0,0.04)] hover:shadow-[0_8px_24px_rgba(0,0,0,0.08)] hover:border-slate-300"
-      }`}
+      className={`relative flex w-[236px] min-h-[78px] flex-col justify-between rounded-xl px-3.5 py-3 transition-all duration-150 cursor-pointer ${cardStyle}`}
     >
-      <Handle type="target" position={Position.Left} className="!h-3 !w-3 !-left-1.5 !border-2 !border-white !bg-slate-400" />
-      <Handle type="source" position={Position.Right} className="!h-3 !w-3 !-right-1.5 !border-2 !border-white !bg-slate-400" />
-      <div className={`flex w-14 shrink-0 items-center justify-center rounded-l-2xl ${theme.accent} text-white shadow-inner`}>
-        <Icon className="h-6 w-6 drop-shadow-sm" />
-      </div>
-      <div className="flex min-w-0 flex-1 flex-col justify-between p-3.5">
-        <div className="flex min-w-0 items-center gap-1">
-          <span className="min-w-0 flex-1 truncate text-[10px] font-bold uppercase tracking-wider text-slate-400">{categoryName}</span>
-          {renderStatus()}
-        </div>
-        <h4 className="mt-1 line-clamp-1 text-sm font-bold text-slate-800" title={name}>{name}</h4>
-        <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2 text-xs">
-          <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${difficultyClass}`}>
-            {difficultyLevel || "BEGINNER"}
-          </span>
-        </div>
+      <Handle
+        type="target"
+        position={Position.Left}
+        className="!h-2.5 !w-2.5 !-left-1.5 !border-2 !border-white !bg-slate-300"
+      />
+      <Handle
+        type="source"
+        position={Position.Right}
+        className="!h-2.5 !w-2.5 !-right-1.5 !border-2 !border-white !bg-slate-300"
+      />
+
+      <h4
+        className={`line-clamp-2 text-[13px] font-semibold leading-snug ${
+          mastered || unlocked || selected ? "text-slate-800" : "text-slate-700"
+        }`}
+        title={name}
+      >
+        {name}
+      </h4>
+
+      <div className="mt-2.5 flex items-center justify-between gap-2">
+        <span className="text-[11px] font-medium text-slate-400">
+          {formatDifficulty(difficultyLevel)}
+        </span>
+        {renderStatus()}
       </div>
     </div>
   );
@@ -137,7 +156,7 @@ export default function SkillCanvas({ nodes, edges, category, selectedId, onSele
   const flowEdges = useMemo(
     () => edges.map((edge, index) => {
       const connected = edge.prerequisiteSkillId === selectedId || edge.dependentSkillId === selectedId;
-      const color = connected ? "#7056ED" : "#94a3b8";
+      const color = connected ? "#7c3aed" : "#cbd5e1";
       return {
         id: `e-${edge.prerequisiteSkillId}-${edge.dependentSkillId}-${index}`,
         source: edge.prerequisiteSkillId,

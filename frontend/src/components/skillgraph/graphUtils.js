@@ -63,6 +63,10 @@ export function isUnlocked(status) {
   return UNLOCKED_STATUSES.has(normalizeStatus(status));
 }
 
+export function isLocked(status) {
+  return normalizeStatus(status) === "LOCKED";
+}
+
 export function getStatusCounts(nodes) {
   return nodes.reduce(
     (counts, node) => {
@@ -112,11 +116,11 @@ export function calculateCategoryLayout(nodes, edges) {
     nodesByCategory.get(node.categoryName || "General")?.push(node)
   );
 
-  const nodeWidth = 280;
-  const nodeHeight = 100;
-  const gapX = 90;
-  const gapY = 28;
-  const laneGap = 50;
+  const nodeWidth = 236;
+  const nodeHeight = 80;
+  const gapX = 72;
+  const gapY = 22;
+  const laneGap = 44;
   const positions = [];
   let currentY = 60;
 
