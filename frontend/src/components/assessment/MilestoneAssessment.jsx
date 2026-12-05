@@ -21,7 +21,8 @@ export default function MilestoneAssessment() {
     location.state?.skillId ||
     location.state?.skillSlug ||
     toSkillSlug(location.state?.stepTitle);
-  const quickTestQuestionIds = location.state?.quickTestQuestionIds;
+  const quickTestQuestions = location.state?.quickTestQuestions;
+  const isFrontendQuickTest = Array.isArray(quickTestQuestions) && quickTestQuestions.length === 5;
 
   const [attempt, setAttempt] = useState(null);
   const [questions, setQuestions] = useState([]);
@@ -77,41 +78,35 @@ export default function MilestoneAssessment() {
     setIndex(0);
 
     try {
+      if (isFrontendQuickTest) {
+        setAttempt({ skillName: location.state?.skillName || skillId, attemptNumber: 1 });
+        setQuestions(quickTestQuestions.map((question, questionIndex) => ({
+          questionId: question.id,
+          questionOrder: questionIndex + 1,
+          questionText: question.text || question.questionText,
+          options: question.options || {},
+          selectedAnswer: null,
+        })));
+        return;
+      }
       const started = await apiFetch("/milestones/start", {
         method: "POST",
-        body: JSON.stringify({
-          skillId,
-          ...(quickTestQuestionIds?.length === 5 && {
-            questionIds: quickTestQuestionIds,
-          }),
-        }),
+        body: JSON.stringify({ skillId }),
       });
       if (!started) return;
 
       const details = await apiFetch(`/milestones/${started.attemptId}`);
       if (!details) return;
 
-      const attemptQuestions = details.questions || [];
-      let visibleQuestions = attemptQuestions;
-      if (quickTestQuestionIds?.length === 5) {
-        const questionsById = new Map(
-          attemptQuestions.map((question) => [question.questionId, question])
-        );
-        visibleQuestions = quickTestQuestionIds.map((id) => questionsById.get(id));
-        if (visibleQuestions.some((question) => !question)) {
-          throw new Error("The five preview questions were not assigned to this test. Please try again.");
-        }
-      }
-
       setAttempt(started);
-      setQuestions(visibleQuestions);
+      setQuestions(details.questions || []);
     } catch (err) {
       setError(err.message || "Could not start milestone assessment.");
     } finally {
       inFlightRef.current = false;
       setLoading(false);
     }
-  }, [apiFetch, quickTestQuestionIds, skillId]);
+  }, [apiFetch, isFrontendQuickTest, location.state, quickTestQuestions, skillId]);
 
   useEffect(() => {
     if (startedSkillRef.current === skillId) return;
@@ -120,7 +115,7 @@ export default function MilestoneAssessment() {
   }, [skillId, startAssessment]);
 
   async function handleSelect(questionId, optionKey) {
-    if (!attempt || submitting) return;
+    if ((!attempt && !isFrontendQuickTest) || submitting) return;
     const prevAnswer = questions[index]?.selectedAnswer ?? null;
     setError("");
     setQuestions((prev) =>
@@ -128,10 +123,12 @@ export default function MilestoneAssessment() {
     );
 
     try {
-      await apiFetch(`/milestones/${attempt.attemptId}/answers/${questionId}`, {
-        method: "PATCH",
-        body: JSON.stringify({ selectedAnswer: optionKey }),
-      });
+      if (attempt?.attemptId) {
+        await apiFetch(`/milestones/${attempt.attemptId}/answers/${questionId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ selectedAnswer: optionKey }),
+        });
+      }
     } catch (err) {
       setQuestions((prev) =>
         prev.map((q) => (q.questionId === questionId ? { ...q, selectedAnswer: prevAnswer } : q))
@@ -141,10 +138,14 @@ export default function MilestoneAssessment() {
   }
 
   async function handleSubmit() {
-    if (!attempt || submitting) return;
+    if ((!attempt && !isFrontendQuickTest) || submitting) return;
     setSubmitting(true);
     setError("");
     try {
+      if (isFrontendQuickTest) {
+        setResult({ localSubmission: true, totalQuestions: questions.length, answeredCount });
+        return;
+      }
       const data = await apiFetch(`/milestones/${attempt.attemptId}/submit`, { method: "POST" });
       if (data) setResult(data);
     } catch (err) {
@@ -182,6 +183,13 @@ export default function MilestoneAssessment() {
 
           {!loading && result && (
             <div className={`${card} text-center`}>
+              {result.localSubmission ? (
+                <>
+                  <h1 className="text-2xl font-extrabold">Quick Test Completed</h1>
+                  <p className="text-slate-600">You answered {result.answeredCount} of {result.totalQuestions} questions.</p>
+                </>
+              ) : (
+                <>
               <span className={`inline-block rounded-full px-3.5 py-1 text-xs font-bold ${result.passed ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"}`}>
                 {result.passed
                   ? "Passed — Skill Unlocked"
@@ -192,6 +200,8 @@ export default function MilestoneAssessment() {
               <p className="text-slate-600 text-sm">
                 Correct: {result.correctAnswers} · Incorrect: {result.incorrectAnswers} ({result.totalQuestions ? Math.round((result.score / result.totalQuestions) * 100) : 0}%)
               </p>
+                </>
+              )}
               <div className="flex flex-wrap justify-center gap-3 pt-2">
                 <button onClick={() => navigate("/roadmap")} className={primaryBtn}>Back to Roadmap</button>
                 <button onClick={startAssessment} className="px-6 py-2.5 rounded-full bg-purple-50 text-[#7056ED] font-semibold text-sm cursor-pointer hover:bg-purple-100">
@@ -275,7 +285,7 @@ export default function MilestoneAssessment() {
                       Next
                     </button>
                   ) : (
-                    <button onClick={handleSubmit} disabled={submitting} className={primaryBtn}>
+                    <button onClick={handleSubmit} disabled={submitting || (isFrontendQuickTest && answeredCount !== questions.length)} className={primaryBtn}>
                       {submitting ? "Submitting..." : "Submit Assessment"}
                     </button>
                   )}
