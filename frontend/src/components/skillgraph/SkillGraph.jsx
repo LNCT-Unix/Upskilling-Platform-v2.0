@@ -11,39 +11,30 @@ import {
   isLocked,
 } from "./graphUtils";
 
-function EmptyState({ onDashboard }) {
+function MessageCard({ title, message, buttonLabel, onClick }) {
   return (
     <div className="flex min-h-[360px] items-center justify-center p-6">
       <div className="w-full max-w-md rounded-2xl bg-white p-8 text-center shadow">
-        <h3 className="text-lg font-bold text-slate-800">No Skills Found</h3>
-        <p className="mt-2 text-sm text-slate-600">
-          No skills are available for this learning track.
-        </p>
+        <h3 className="text-lg font-bold text-slate-800">{title}</h3>
+        <p className="mt-2 text-sm text-slate-600">{message}</p>
         <button
-          onClick={onDashboard}
+          onClick={onClick}
           className="mt-6 rounded-full bg-violet-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-violet-700 cursor-pointer"
         >
-          Dashboard
+          {buttonLabel}
         </button>
       </div>
     </div>
   );
 }
 
-function GraphError({ error, onRetry }) {
+function StatBadge({ label, value, badge, dot, number }) {
   return (
-    <div className="flex min-h-[360px] items-center justify-center p-6">
-      <div className="w-full max-w-md rounded-2xl bg-white p-8 text-center shadow">
-        <h3 className="text-lg font-bold text-slate-800">Could Not Load Graph</h3>
-        <p className="mt-2 text-sm text-slate-600">{error}</p>
-        <button
-          onClick={onRetry}
-          className="mt-6 rounded-full bg-violet-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-violet-700 cursor-pointer"
-        >
-          Retry
-        </button>
-      </div>
-    </div>
+    <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${badge}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />
+      {label}
+      <strong className={`font-semibold ${number}`}>{value}</strong>
+    </span>
   );
 }
 
@@ -68,21 +59,9 @@ function GraphHeader({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-600">
-            <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
-            Total Skills
-            <strong className="font-semibold text-slate-800">{nodes.length}</strong>
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-200 bg-violet-50 px-3 py-1 text-xs font-medium text-violet-700">
-            <span className="h-1.5 w-1.5 rounded-full bg-violet-600" />
-            Unlocked
-            <strong className="font-semibold text-violet-800">{unlocked}</strong>
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-            Mastered
-            <strong className="font-semibold text-emerald-800">{mastered}</strong>
-          </span>
+          <StatBadge label="Total Skills" value={nodes.length} badge="border-slate-200 bg-slate-50 text-slate-600" dot="bg-slate-400" number="text-slate-800" />
+          <StatBadge label="Unlocked" value={unlocked} badge="border-violet-200 bg-violet-50 text-violet-700" dot="bg-violet-600" number="text-violet-800" />
+          <StatBadge label="Mastered" value={mastered} badge="border-emerald-200 bg-emerald-50 text-emerald-700" dot="bg-emerald-500" number="text-emerald-800" />
         </div>
       </div>
 
@@ -195,7 +174,7 @@ export default function SkillGraph({ onStartAssessment }) {
 
   useEffect(() => { loadGraph(); }, [loadGraph]);
 
-  const categories = useMemo(() => [...new Set(rawNodes.map((node) => node.categoryName).filter(Boolean))], [rawNodes]);
+  const categories = [...new Set(rawNodes.map((node) => node.categoryName).filter(Boolean))];
   const visibleNodes = useMemo(
     () => selectedCategory === "ALL" ? rawNodes : rawNodes.filter((node) => node.categoryName === selectedCategory),
     [rawNodes, selectedCategory]
@@ -205,61 +184,47 @@ export default function SkillGraph({ onStartAssessment }) {
     const visibleIds = new Set(visibleNodes.map((node) => node.id));
     return rawEdges.filter((edge) => visibleIds.has(edge.prerequisiteSkillId) && visibleIds.has(edge.dependentSkillId));
   }, [rawEdges, selectedCategory, visibleNodes]);
-  const selectedNode = useMemo(
-    () => visibleNodes.find((node) => node.id === selectedId) || null,
-    [visibleNodes, selectedId]
-  );
+  const selectedNode = visibleNodes.find((node) => node.id === selectedId) || null;
   const {
     skillId: questionSkillId,
     loading: questionsLoading,
     error: questionsError,
     fetchForSkill,
   } = useSkillQuestions();
-  const questionStateMatchesSkill = questionSkillId === (selectedNode?.id || selectedNode?.slug);
+  const questionStateMatchesSkill = questionSkillId === selectedNode?.id;
 
-  const selectNode = useCallback((id) => {
-    const node = rawNodes.find((candidate) => candidate.id === id);
-    if (!node) return;
-    setSelectedId(node.id);
-  }, [rawNodes]);
-
-  const handleCategoryChange = useCallback((nextCategory) => {
+  function handleCategoryChange(nextCategory) {
     setSelectedCategory(nextCategory);
-    setSelectedId((previous) => {
-      if (!previous) return null;
-      if (nextCategory === "ALL") return previous;
-      const node = rawNodes.find((candidate) => candidate.id === previous);
-      return node?.categoryName === nextCategory ? previous : null;
-    });
-  }, [rawNodes]);
-
-  const takeQuickTest = useCallback(async (node) => {
-    if (!node) return;
-    if (onStartAssessment) {
-      onStartAssessment(node);
-      return;
+    if (nextCategory !== "ALL" && selectedNode?.categoryName !== nextCategory) {
+      setSelectedId(null);
     }
-    const quickTestQuestions = await fetchForSkill(node);
-    const identifier = node.id || node.slug;
-    navigate(`/milestone-assessment/${encodeURIComponent(identifier)}`, {
-      state: { quickTestQuestions, skillName: node.name },
-    });
-  }, [fetchForSkill, navigate, onStartAssessment]);
+  }
 
-  const handleTakeQuickTest = useCallback(async () => {
+  async function handleTakeQuickTest() {
     if (!selectedNode || !isLocked(selectedNode.status) || questionsLoading) return;
     try {
-      await takeQuickTest(selectedNode);
+      if (onStartAssessment) {
+        onStartAssessment(selectedNode);
+        return;
+      }
+      const quickTestQuestions = await fetchForSkill(selectedNode);
+      navigate(`/milestone-assessment/${encodeURIComponent(selectedNode.id)}`, {
+        state: { quickTestQuestions, skillName: selectedNode.name },
+      });
     } catch {
       // useSkillQuestions exposes the error message for inline display.
     }
-  }, [selectedNode, questionsLoading, takeQuickTest]);
+  }
 
   if (loading) {
     return <div className="flex min-h-[400px] flex-col items-center justify-center gap-3"><div className="h-9 w-9 animate-spin rounded-full border-3 border-violet-600 border-t-transparent" /><p className="text-sm font-medium text-slate-500">Loading your skill graph...</p></div>;
   }
-  if (error) return <GraphError error={error} onRetry={loadGraph} />;
-  if (!rawNodes.length) return <EmptyState onDashboard={() => navigate("/dashboard")} />;
+  if (error) {
+    return <MessageCard title="Could Not Load Graph" message={error} buttonLabel="Retry" onClick={loadGraph} />;
+  }
+  if (!rawNodes.length) {
+    return <MessageCard title="No Skills Found" message="No skills are available for this learning track." buttonLabel="Dashboard" onClick={() => navigate("/dashboard")} />;
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -274,7 +239,7 @@ export default function SkillGraph({ onStartAssessment }) {
         quickTestLoading={questionStateMatchesSkill && questionsLoading}
         quickTestError={questionStateMatchesSkill ? questionsError : null}
       />
-      <SkillCanvas nodes={visibleNodes} edges={visibleEdges} category={selectedCategory} selectedId={selectedNode?.id} onSelect={selectNode} />
+      <SkillCanvas nodes={visibleNodes} edges={visibleEdges} category={selectedCategory} selectedId={selectedNode?.id} onSelect={setSelectedId} />
     </div>
   );
 }

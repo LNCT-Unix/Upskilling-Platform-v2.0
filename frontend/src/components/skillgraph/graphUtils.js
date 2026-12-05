@@ -1,151 +1,72 @@
-import { BookOpen,Box, Code2,Database,Globe,Layers,} from "lucide-react";
+import dagre from "@dagrejs/dagre";
 
 export const DEFAULT_TRACK_ID = "10000000-0000-0000-0000-000000000001";
 
-export const CATEGORY_THEMES = {
-  "Programming Fundamentals (Java)": {
-    accent: "bg-[#7056ED]",
-    border: "border-purple-300",
-    badge: "bg-purple-50 text-[#7056ED] border-purple-200",
-    icon: Code2,
-  },
-  "Object-Oriented Programming and Java": {
-    accent: "bg-[#7056ED]",
-    border: "border-purple-300",
-    badge: "bg-purple-50 text-[#7056ED] border-purple-200",
-    icon: Layers,
-  },
-  "Database Management": {
-    accent: "bg-[#7056ED]",
-    border: "border-purple-300",
-    badge: "bg-purple-50 text-[#7056ED] border-purple-200",
-    icon: Database,
-  },
-  "Networking and API Development": {
-    accent: "bg-[#7056ED]",
-    border: "border-purple-300",
-    badge: "bg-purple-50 text-[#7056ED] border-purple-200",
-    icon: Globe,
-  },
-  "Spring Boot, Testing and Deployment": {
-    accent: "bg-[#7056ED]",
-    border: "border-purple-300",
-    badge: "bg-purple-50 text-[#7056ED] border-purple-200",
-    icon: Box,
-  },
-  "Java Collections and Problem Solving": {
-    accent: "bg-[#7056ED]",
-    border: "border-purple-300",
-    badge: "bg-purple-50 text-[#7056ED] border-purple-200",
-    icon: BookOpen,
-  },
-};
+const hasStatus = (status, allowed) => allowed.includes(status.toUpperCase());
 
-export const DEFAULT_THEME = {
-  accent: "bg-[#7056ED]",
-  border: "border-purple-300",
-  badge: "bg-purple-50 text-[#7056ED] border-purple-200",
-  icon: Code2,
-};
+export const isMastered = (status) => hasStatus(status, ["COMPLETED", "MASTERED"]);
 
-const MASTERED_STATUSES = new Set(["COMPLETED", "MASTERED"]);
-const UNLOCKED_STATUSES = new Set(["UNLOCKED", "AVAILABLE", "IN_PROGRESS"]);
+export const isUnlocked = (status) =>
+  hasStatus(status, ["UNLOCKED", "AVAILABLE", "IN_PROGRESS"]);
 
-export function normalizeStatus(status) {
-  return (status || "LOCKED").toUpperCase();
-}
-
-export function isMastered(status) {
-  return MASTERED_STATUSES.has(normalizeStatus(status));
-}
-
-export function isUnlocked(status) {
-  return UNLOCKED_STATUSES.has(normalizeStatus(status));
-}
-
-export function isLocked(status) {
-  return normalizeStatus(status) === "LOCKED";
-}
+export const isLocked = (status) => hasStatus(status, ["LOCKED"]);
 
 export function getStatusCounts(nodes) {
-  return nodes.reduce(
-    (counts, node) => {
-      if (isMastered(node.status)) counts.mastered += 1;
-      if (isUnlocked(node.status)) counts.unlocked += 1;
-      return counts;
-    },
-    { mastered: 0, unlocked: 0 }
-  );
+  return {
+    mastered: nodes.filter((node) => isMastered(node.status)).length,
+    unlocked: nodes.filter((node) => isUnlocked(node.status)).length,
+  };
 }
 
-export function calculateCategoryLayout(nodes, edges) {
-  if (!nodes.length) return [];
+const NODE_WIDTH = 236;
+const NODE_HEIGHT = 80;
+const GAP_X = 72;
+const GAP_Y = 22;
+const LANE_GAP = 44;
+const PADDING = 60;
 
-  const categoryById = new Map(
-    nodes.map((node) => [node.id, node.categoryName || "General"])
+// Lets Dagre arrange one category's skills from left to right.
+function createLaneGraph(laneNodes, edges) {
+  const graph = new dagre.graphlib.Graph();
+  graph.setGraph({ rankdir: "LR", nodesep: GAP_Y, ranksep: GAP_X });
+  graph.setDefaultEdgeLabel(() => ({}));
+
+  laneNodes.forEach((node) =>
+    graph.setNode(node.id, { width: NODE_WIDTH, height: NODE_HEIGHT })
   );
-  const prerequisites = new Map(nodes.map((node) => [node.id, []]));
 
-  edges.forEach((edge) => {
-    const sourceCategory = categoryById.get(edge.prerequisiteSkillId);
-    const targetCategory = categoryById.get(edge.dependentSkillId);
-    if (sourceCategory && sourceCategory === targetCategory) {
-      prerequisites.get(edge.dependentSkillId)?.push(edge.prerequisiteSkillId);
-    }
+  // Only keep arrows whose two skills are both in this category.
+  edges.forEach(({ prerequisiteSkillId: from, dependentSkillId: to }) => {
+    if (graph.hasNode(from) && graph.hasNode(to)) graph.setEdge(from, to);
   });
 
-  const ranks = new Map();
-  function getRank(id, visited = new Set()) {
-    if (ranks.has(id)) return ranks.get(id);
-    if (visited.has(id)) return 0;
-    visited.add(id);
+  dagre.layout(graph);
+  return graph;
+}
 
-    const parents = prerequisites.get(id) || [];
-    const rank = parents.length
-      ? Math.max(...parents.map((parent) => getRank(parent, new Set(visited)))) + 1
-      : 0;
-    ranks.set(id, rank);
-    return rank;
-  }
-
-  nodes.forEach((node) => getRank(node.id));
-
-  const categories = [...new Set(nodes.map((node) => node.categoryName || "General"))];
-  const nodesByCategory = new Map(categories.map((category) => [category, []]));
-  nodes.forEach((node) =>
-    nodesByCategory.get(node.categoryName || "General")?.push(node)
-  );
-
-  const nodeWidth = 236;
-  const nodeHeight = 80;
-  const gapX = 72;
-  const gapY = 22;
-  const laneGap = 44;
+// Each category is a horizontal lane, placed one below the other.
+export function calculateCategoryLayout(nodes, edges) {
+  const categories = [...new Set(nodes.map((node) => node.categoryName))];
   const positions = [];
-  let currentY = 60;
+  let laneTop = PADDING;
 
   categories.forEach((category) => {
-    const columns = new Map();
-    (nodesByCategory.get(category) || []).forEach((node) => {
-      const rank = ranks.get(node.id) || 0;
-      if (!columns.has(rank)) columns.set(rank, []);
-      columns.get(rank).push(node);
-    });
+    const laneNodes = nodes
+      .filter((node) => node.categoryName === category)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+    const graph = createLaneGraph(laneNodes, edges);
 
-    let maxRows = 1;
-    columns.forEach((column, rank) => {
-      column.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-      maxRows = Math.max(maxRows, column.length);
-      column.forEach((node, row) => {
-        positions.push({
-          id: node.id,
-          x: 60 + rank * (nodeWidth + gapX),
-          y: currentY + row * (nodeHeight + gapY),
-        });
+    laneNodes.forEach(({ id }) => {
+      // Dagre gives the centre of a box; React Flow needs its top-left corner.
+      const { x, y } = graph.node(id);
+      positions.push({
+        id,
+        x: PADDING + x - NODE_WIDTH / 2,
+        y: laneTop + y - NODE_HEIGHT / 2,
       });
     });
 
-    currentY += maxRows * (nodeHeight + gapY) + laneGap;
+    laneTop += graph.graph().height + GAP_Y + LANE_GAP;
   });
 
   return positions;
