@@ -31,7 +31,7 @@ public class MilestoneService {
     private final MilestoneAttemptRepository attemptRepository;
     private final MilestoneAttemptQuestionRepository attemptQuestionRepository;
     private final SkillRepository skillRepository;
-    private final RoadmapNodeRepository roadmapNodeRepository;
+    // private final RoadmapNodeRepository roadmapNodeRepository;
     private final UserSkillMasteryRepository masteryRepository;
     private final UserRepository userRepository;
     private final RevisionRoadmapsService revisionRoadmapsService;
@@ -42,10 +42,17 @@ public class MilestoneService {
         User user = currentUser(authentication);
         Skill skill = resolveSkill(request);
 
-        Optional<MilestoneAttempt> existing = attemptRepository
-                .findByUserIdAndSkillIdAndStatus(user.getId(), skill.getId(), STATUS_IN_PROGRESS);
-        if (existing.isPresent()) {
-            MilestoneAttempt attempt = existing.get();
+        List<MilestoneAttempt> inProgress = attemptRepository
+                .findByUserIdAndSkillIdAndStatusOrderByStartedAtDesc(user.getId(), skill.getId(), STATUS_IN_PROGRESS);
+        if (!inProgress.isEmpty()) {
+            MilestoneAttempt attempt = inProgress.get(0);
+            if (inProgress.size() > 1) {
+                List<MilestoneAttempt> duplicates = inProgress.subList(1, inProgress.size());
+                duplicates.forEach(dup -> dup.setStatus(STATUS_ABANDONED));
+                attemptRepository.saveAll(duplicates);
+                log.warn("Abandoned {} duplicate IN_PROGRESS attempts for user {} on skill {}",
+                        duplicates.size(), user.getId(), skill.getName());
+            }
             log.info("Resuming IN_PROGRESS attempt {} for user {} on skill {}", attempt.getId(), user.getId(),
                     skill.getName());
             return buildStartResponse(attempt, skill);
@@ -83,12 +90,13 @@ public class MilestoneService {
     @Transactional
     public SaveAnswerResponse saveAnswer(String attemptIdStr, String questionIdStr,
             SaveAnswerRequest request, Authentication authentication) {
+        //
         MilestoneAttempt attempt = loadOwnedAttempt(attemptIdStr, currentUser(authentication));
         if (!STATUS_IN_PROGRESS.equalsIgnoreCase(attempt.getStatus())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Cannot save answer. Attempt is already " + attempt.getStatus());
         }
-
+        // to convert the strint to uuid.
         UUID questionId = parseUuid(questionIdStr, "questionId");
         MilestoneAttemptQuestion maq = attemptQuestionRepository
                 .findByAttemptIdAndQuestionId(attempt.getId(), questionId)
@@ -250,6 +258,7 @@ public class MilestoneService {
         MilestoneAttempt attempt = attemptRepository.findById(attemptId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "Milestone attempt not found: " + attemptIdStr));
+        // ownership check (IDOR)
         if (!attempt.getUser().getId().equals(user.getId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied to milestone attempt");
         }
@@ -276,12 +285,12 @@ public class MilestoneService {
 
     private Skill resolveSkill(StartMilestoneRequest request) {
         String identifier = firstNonBlank(request.getSkillId(), request.getSkillSlug());
-        if (identifier == null && hasText(request.getNodeId())) {
-            RoadmapNode node = resolveNode(request.getNodeId());
-            if (node.getRoadmap() != null && node.getRoadmap().getSkill() != null) {
-                return node.getRoadmap().getSkill();
-            }
-        }
+        // if (identifier == null && hasText(request.getNodeId())) {
+        // RoadmapNode node = resolveNode(request.getNodeId());
+        // if (node.getRoadmap() != null && node.getRoadmap().getSkill() != null) {
+        // return node.getRoadmap().getSkill();
+        // }
+        // }
         if (identifier == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "skillId or skillSlug is required");
         }
@@ -297,21 +306,24 @@ public class MilestoneService {
                         "Skill not found with slug: " + identifier));
     }
 
-    private RoadmapNode resolveNode(String nodeId) {
-        if (!hasText(nodeId)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "nodeId is required");
-        }
-        String cleanId = nodeId.trim();
-        UUID uuid = tryParseUuid(cleanId);
-        if (uuid != null) {
-            return roadmapNodeRepository.findById(uuid)
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
-                            "Roadmap node not found with id: " + cleanId));
-        }
-        return roadmapNodeRepository.findBySlug(cleanId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
-                        "Roadmap node not found with slug: " + cleanId));
-    }
+    // private RoadmapNode resolveNode(String nodeId) {
+    /*
+     * if (!hasText(nodeId)) {
+     * throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+     * "nodeId is required");
+     * }
+     * String cleanId = nodeId.trim();
+     * UUID uuid = tryParseUuid(cleanId);
+     * if (uuid != null) {
+     * return roadmapNodeRepository.findById(uuid)
+     * .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+     * "Roadmap node not found with id: " + cleanId));
+     * }
+     * return roadmapNodeRepository.findBySlug(cleanId)
+     * .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+     * "Roadmap node not found with slug: " + cleanId));
+     * }
+     */
 
     private StartMilestoneResponse buildStartResponse(MilestoneAttempt attempt, Skill skill) {
         return StartMilestoneResponse.builder()
@@ -354,7 +366,7 @@ public class MilestoneService {
             return null;
         }
         String trimmed = answer.trim().toUpperCase();
-        if (!trimmed.matches("^[A-D]$")) {
+        if (!trimmed.matches("^[A-D]$")) { // regex
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "selectedAnswer must be 'A', 'B', 'C', or 'D'");
         }
         return trimmed;

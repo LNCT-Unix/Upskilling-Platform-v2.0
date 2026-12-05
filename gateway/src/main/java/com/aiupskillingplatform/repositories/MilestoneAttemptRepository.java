@@ -13,7 +13,7 @@ import java.util.UUID;
 @Repository
 public interface MilestoneAttemptRepository extends JpaRepository<MilestoneAttempt, UUID> {
 
-    Optional<MilestoneAttempt> findByUserIdAndSkillIdAndStatus(UUID userId, UUID skillId, String status);
+    List<MilestoneAttempt> findByUserIdAndSkillIdAndStatusOrderByStartedAtDesc(UUID userId, UUID skillId, String status);
 
     @Query("SELECT MAX(a.attemptNumber) FROM MilestoneAttempt a WHERE a.user.id = :userId AND a.skill.id = :skillId")
     Optional<Integer> findMaxAttemptNumberByUserIdAndSkillId(@Param("userId") UUID userId, @Param("skillId") UUID skillId);
