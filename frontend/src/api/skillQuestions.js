@@ -51,6 +51,7 @@ export async function fetchQuestionsBySkill(skill) {
     id: q.id || `q-${skillIdentifier}-${idx}`,
     text: q.questionText || q.text || q.question || `Question ${idx + 1}`,
     options: q.options || q.optionData || {},
+    correctAnswer: q.correctAnswer ?? q.correct_answer ?? null,
     difficulty: q.difficulty || skill.difficultyLevel || "BEGINNER",
   }));
 

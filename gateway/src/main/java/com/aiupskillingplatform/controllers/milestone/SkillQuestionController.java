@@ -51,6 +51,7 @@ public class SkillQuestionController {
             item.put("id", q.getId().toString());
             item.put("questionText", q.getQuestionText());
             item.put("options", q.getOptions() != null ? q.getOptions() : Collections.emptyMap());
+            item.put("correctAnswer", q.getCorrectAnswer());
             item.put("difficulty", q.getDifficulty() != null ? q.getDifficulty() : "BEGINNER");
             response.add(item);
         }
