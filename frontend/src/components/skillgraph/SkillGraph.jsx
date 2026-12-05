@@ -7,8 +7,6 @@ import SkillCanvas from "./SkillCanvas";
 import SkillQuestions from "./SkillQuestions";
 import useSkillQuestions from "./useSkillQuestions";
 import {
-  CATEGORY_THEMES,
-  DEFAULT_THEME,
   DEFAULT_TRACK_ID,
   getStatusCounts,
   normalizeStatus,
@@ -94,46 +92,21 @@ function GraphHeader({ nodes, categories, category, onCategoryChange, onRefresh,
       </div>
 
       <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
-        <span className="mr-1 text-xs font-semibold uppercase tracking-wider text-slate-400">
+        <label htmlFor="skill-category-filter" className="mr-1 text-xs font-semibold uppercase tracking-wider text-slate-400">
           Filter:
-        </span>
-        <button
-          onClick={() => onCategoryChange("ALL")}
-          className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-            category === "ALL"
-              ? "bg-slate-900 text-white shadow-sm"
-              : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-          }`}
+        </label>
+        <select
+          id="skill-category-filter"
+          value={category}
+          onChange={(event) => onCategoryChange(event.target.value)}
+          className="w-64 max-w-full rounded-xl border border-violet-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-100"
         >
-          All Categories ({nodes.length})
-        </button>
-        {categories.map((name) => {
-          const theme = CATEGORY_THEMES[name] || DEFAULT_THEME;
-          const count = nodes.filter(
-            (node) => node.categoryName === name
-          ).length;
-          const active = category === name;
-          return (
-            <button
-              key={name}
-              onClick={() => onCategoryChange(name)}
-              className={`flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-                active
-                  ? "border-transparent bg-violet-600 text-white shadow-sm"
-                  : `${theme.badge} hover:brightness-95`
-              }`}
-            >
-              <span>{name}</span>
-              <span
-                className={`rounded-full px-1.5 py-0.2 text-[10px] ${
-                  active ? "bg-white/20 text-white" : "bg-white text-slate-600"
-                }`}
-              >
-                {count}
-              </span>
-            </button>
-          );
-        })}
+          <option value="ALL">All Categories ({nodes.length})</option>
+          {categories.map((name) => {
+            const count = nodes.filter((node) => node.categoryName === name).length;
+            return <option key={name} value={name}>{name} ({count})</option>;
+          })}
+        </select>
       </div>
     </div>
   );

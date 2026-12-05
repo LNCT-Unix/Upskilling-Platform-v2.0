@@ -1,9 +1,6 @@
 import { API_BASE_URL } from "./config";
 import { getAuthToken } from "./auth";
 
-// Cache to prevent duplicate API requests when re-clicking the same skill
-const questionsCache = new Map();
-
 /**
  * Fetch 5 questions for a given skill from the backend API.
  * Throws an error if the request fails or returns no questions.
@@ -16,10 +13,6 @@ export async function fetchQuestionsBySkill(skill) {
   const skillIdentifier = skill.id || skill.slug;
   if (!skillIdentifier) {
     throw new Error("Skill identifier is missing.");
-  }
-
-  if (questionsCache.has(skillIdentifier)) {
-    return questionsCache.get(skillIdentifier);
   }
 
   const token = getAuthToken();
@@ -55,6 +48,5 @@ export async function fetchQuestionsBySkill(skill) {
     difficulty: q.difficulty || skill.difficultyLevel || "BEGINNER",
   }));
 
-  questionsCache.set(skillIdentifier, formatted);
   return formatted;
 }

@@ -12,6 +12,19 @@ function toSkillSlug(title) {
     .replace(/^-|-$/g, "");
 }
 
+function quickTestAnswerIsCorrect(question) {
+  const normalize = (value) => String(value ?? "").trim().toUpperCase();
+  const selectedAnswer = normalize(question.selectedAnswer);
+  const correctAnswer = normalize(question.correctAnswer);
+  if (!selectedAnswer || !correctAnswer) return false;
+  if (selectedAnswer === correctAnswer) return true;
+
+  const answerOption = Object.entries(question.options || {}).find(([key, text]) =>
+    normalize(key) === correctAnswer || normalize(text) === correctAnswer
+  );
+  return answerOption ? normalize(answerOption[0]) === selectedAnswer : false;
+}
+
 export default function MilestoneAssessment() {
   const { skillId: paramSkillId } = useParams();
   const location = useLocation();
@@ -85,6 +98,7 @@ export default function MilestoneAssessment() {
           questionOrder: questionIndex + 1,
           questionText: question.text || question.questionText,
           options: question.options || {},
+          correctAnswer: question.correctAnswer ?? question.correct_answer ?? null,
           selectedAnswer: null,
         })));
         return;
@@ -143,7 +157,24 @@ export default function MilestoneAssessment() {
     setError("");
     try {
       if (isFrontendQuickTest) {
-        setResult({ localSubmission: true, totalQuestions: questions.length, answeredCount });
+        if (questions.some((question) => question.correctAnswer == null || question.correctAnswer === "")) {
+          setError("The answer key is missing from the Quick Test response. Refresh the page and try again.");
+          return;
+        }
+        const correctCount = questions.filter(quickTestAnswerIsCorrect).length;
+        const passed = correctCount >= 4;
+        const unlocked = passed
+          ? await apiFetch(`/skills/${encodeURIComponent(skillId)}/unlock`, { method: "PATCH" })
+          : null;
+        if (passed && !unlocked) return;
+        setResult({
+          localSubmission: true,
+          totalQuestions: questions.length,
+          answeredCount,
+          correctCount,
+          passed,
+          unlockStatus: unlocked?.status || "LOCKED",
+        });
         return;
       }
       const data = await apiFetch(`/milestones/${attempt.attemptId}/submit`, { method: "POST" });
@@ -186,7 +217,10 @@ export default function MilestoneAssessment() {
               {result.localSubmission ? (
                 <>
                   <h1 className="text-2xl font-extrabold">Quick Test Completed</h1>
-                  <p className="text-slate-600">You answered {result.answeredCount} of {result.totalQuestions} questions.</p>
+                  <p className="text-slate-600">You got {result.correctCount} correct. You need 4 correct answers to unlock this skill.</p>
+                  <p className={`font-semibold ${result.passed ? "text-emerald-700" : "text-rose-700"}`}>
+                    {result.passed ? `Skill unlocked (${result.unlockStatus}).` : "Not enough correct answers. Skill remains locked."}
+                  </p>
                 </>
               ) : (
                 <>
