@@ -2,14 +2,21 @@ package com.aiupskillingplatform.controllers.milestone;
 
 import com.aiupskillingplatform.entities.MilestoneQuestion;
 import com.aiupskillingplatform.entities.Skill;
+import com.aiupskillingplatform.entities.User;
+import com.aiupskillingplatform.entities.UserSkillMastery;
 import com.aiupskillingplatform.repositories.MilestoneQuestionRepository;
 import com.aiupskillingplatform.repositories.SkillRepository;
+import com.aiupskillingplatform.repositories.UserRepository;
+import com.aiupskillingplatform.repositories.UserSkillMasteryRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Instant;
 import java.util.*;
 
 @RestController
@@ -19,6 +26,8 @@ public class SkillQuestionController {
 
     private final SkillRepository skillRepository;
     private final MilestoneQuestionRepository milestoneQuestionRepository;
+    private final UserRepository userRepository;
+    private final UserSkillMasteryRepository masteryRepository;
 
     @GetMapping("/{skillId}/questions")
     public ResponseEntity<List<Map<String, Object>>> getSkillQuestions(
@@ -47,6 +56,43 @@ public class SkillQuestionController {
         }
 
         return ResponseEntity.ok(response);
+    }
+
+    @PatchMapping("/{skillId}/unlock")
+    public ResponseEntity<Map<String, Object>> unlockSkill(
+            @PathVariable String skillId,
+            Authentication authentication) {
+
+        User user = getCurrentUser(authentication);
+        Skill skill = resolveSkill(skillId);
+
+        UserSkillMastery mastery = masteryRepository.findByUserIdAndSkillId(user.getId(), skill.getId())
+                .orElseGet(() -> {
+                    UserSkillMastery created = new UserSkillMastery();
+                    created.setUser(user);
+                    created.setSkill(skill);
+                    return created;
+                });
+
+        if (mastery.getStatus() == null || "LOCKED".equalsIgnoreCase(mastery.getStatus())) {
+            mastery.setStatus("UNLOCKED");
+            mastery.setUpdatedAt(Instant.now());
+            masteryRepository.save(mastery);
+        }
+
+        return ResponseEntity.ok(Map.of(
+                "skillId", skill.getId().toString(),
+                "slug", skill.getSlug(),
+                "status", mastery.getStatus()
+        ));
+    }
+
+    private User getCurrentUser(Authentication auth) {
+        if (auth == null || !auth.isAuthenticated() || auth instanceof AnonymousAuthenticationToken) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not authenticated");
+        }
+        return userRepository.findByEmail(auth.getName())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
     }
 
     private Skill resolveSkill(String identifier) {

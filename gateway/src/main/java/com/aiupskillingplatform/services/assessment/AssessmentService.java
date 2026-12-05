@@ -27,7 +27,7 @@ import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 
-@Slf4j
+
 @Service
 @RequiredArgsConstructor
 public class AssessmentService {
@@ -54,8 +54,8 @@ public class AssessmentService {
     @Transactional
     public AssessmentStepResponse start(String trackName, Authentication auth) {
         List<String> skillNames = TRACK_ASSESSMENT_SKILLS.get(trackName);
-        if(skillNames == null)throw notFound("Track not found bro lol ");
-        User user = currentUser(auth); //Excuse me are u validUser? no login no access
+        if(skillNames == null)throw notFound("Track not found ");
+        User user = currentUser(auth); //Returns the current user
         return buildStep(skillNames, 0, DEFAULT_DIFFICULTY, user); //lets get u started u look valid
     }
 
@@ -153,7 +153,6 @@ public class AssessmentService {
             mastery.setStatus(UNLOCKED);
             mastery.setUpdatedAt(Instant.now());
             masteryRepository.save(mastery);
-            log.info("Skill {} unlocked for user {}", skill.getSlug(), user.getId());
         }
     }
 
@@ -189,7 +188,6 @@ public class AssessmentService {
         try {
             return objectMapper.readValue(optionData, Object.class);
         } catch (Exception e) {
-            log.warn("Invalid option JSON, returning raw string");
             return optionData;
         }
     }

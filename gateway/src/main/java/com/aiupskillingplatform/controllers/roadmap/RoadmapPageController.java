@@ -26,14 +26,14 @@ public class RoadmapPageController {
     // 1. Get roadmap structure
     @GetMapping
     public ResponseEntity<RoadmapStructureResponseDTO> getRoadmapStructure(
-            @RequestParam(defaultValue = "backend-development") String track) {
+            @RequestParam String track) {
         return ResponseEntity.ok(roadmapPageService.getRoadmapStructure(track));
     }
 
     // 2. Get user's completed topics
     @GetMapping("/progress")
     public ResponseEntity<UserProgressResponseDTO> getUserProgress(
-            @RequestParam(defaultValue = "backend-development") String track,
+            @RequestParam String track,
             Authentication authentication) {
         User user = getCurrentUser(authentication);
         return ResponseEntity.ok(roadmapPageService.getUserProgress(user.getId(), track));
@@ -43,11 +43,11 @@ public class RoadmapPageController {
     @PutMapping("/progress/{topicKey}")
     public ResponseEntity<UserProgressResponseDTO> updateProgress(
             @PathVariable String topicKey,
-            @RequestParam(defaultValue = "backend-development") String track,
+            @RequestParam String track,
             @Valid @RequestBody UpdateProgressRequestDTO request,
             Authentication authentication) {
         User user = getCurrentUser(authentication);
-        return ResponseEntity.ok(roadmapPageService.updateProgress(user.getId(), track, topicKey, request.done()));
+        return ResponseEntity.ok(roadmapPageService.updateProgress(user, track, topicKey, request.done()));
     }
 
     // 4. Get resources for a topic

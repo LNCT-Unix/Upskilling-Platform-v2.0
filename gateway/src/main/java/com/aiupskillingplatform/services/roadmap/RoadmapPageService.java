@@ -21,7 +21,6 @@ public class RoadmapPageService {
     private final RoadmapResourceRepository resourceRepository;
     private final RoadmapUserProgressRepository userProgressRepository;
     private final TrackRepository trackRepository;
-    private final UserRepository userRepository;
 
     @Transactional(readOnly = true) //improves performance cause persistanceContext has lower load
     public RoadmapStructureResponseDTO getRoadmapStructure(String trackSlug) {
@@ -31,30 +30,34 @@ public class RoadmapPageService {
         List<RoadmapTopic> topics = topicRepository.findByTrackIdOrderByOrderAsc(track.getId());
 
         // Group topics by step_id
-        Map<Integer, List<TopicDTO>> topicsByStepId = new LinkedHashMap<>();
+        Map<Integer, List<TopicDTO>> topicsByStepId = new HashMap<>();
         for (RoadmapTopic topic : topics) {
             Integer stepId = topic.getStep().getId();
-            topicsByStepId.computeIfAbsent(stepId, k -> new ArrayList<>())
-                    .add(new TopicDTO(
-                            topic.getId(),
-                            topic.getName(),
-                            topic.getPoints() != null ? topic.getPoints() : Collections.emptyList()
-                    ));
+            if (!topicsByStepId.containsKey(stepId)) {
+                topicsByStepId.put(stepId, new ArrayList<>());
+            }
+            topicsByStepId.get(stepId).add(new TopicDTO(
+                    topic.getId(),
+                    topic.getName(),
+                    topic.getPoints()
+            ));
         }
 
         // Group steps by category_id
-        Map<Integer, List<StepDTO>> stepsByCategoryId = new LinkedHashMap<>();
+        Map<Integer, List<StepDTO>> stepsByCategoryId = new HashMap<>();
         for (RoadmapStep step : steps) {
             Integer catId = step.getCategory().getId();
             List<TopicDTO> stepTopics = topicsByStepId.getOrDefault(step.getId(), Collections.emptyList());
-            stepsByCategoryId.computeIfAbsent(catId, k -> new ArrayList<>())
-                    .add(new StepDTO(
-                            step.getId(),
-                            step.getTitle(),
-                            stepTopics
-                    ));
+            if (!stepsByCategoryId.containsKey(catId)) {
+                stepsByCategoryId.put(catId, new ArrayList<>());
+            }
+            stepsByCategoryId.get(catId).add(new StepDTO(
+                    step.getId(),
+                    step.getTitle(),
+                    stepTopics
+            ));
         }
-
+        //Add all categories to a list of CategoryDTO :
         List<CategoryDTO> categoryDTOs = new ArrayList<>();
         for (RoadmapCategory cat : categories) {
             List<StepDTO> catSteps = stepsByCategoryId.getOrDefault(cat.getId(), Collections.emptyList());
@@ -71,22 +74,20 @@ public class RoadmapPageService {
     @Transactional(readOnly = true)
     public UserProgressResponseDTO getUserProgress(UUID userId, String trackSlug) {
         Track track = resolveActiveTrack(trackSlug);
-        List<String> completed = userProgressRepository.findCompletedTopicKeysByUserIdAndTrackId(userId, track.getId());
-        return new UserProgressResponseDTO(completed != null ? completed : Collections.emptyList());
+        return new UserProgressResponseDTO(
+                userProgressRepository.findCompletedTopicKeysByUserIdAndTrackId(userId, track.getId())
+        );
     }
 
     @Transactional
-    public UserProgressResponseDTO updateProgress(UUID userId, String trackSlug, String topicKey, boolean done) {
+    public UserProgressResponseDTO updateProgress(User user, String trackSlug, String topicKey, boolean done) {
         Track track = resolveActiveTrack(trackSlug);
         if (!topicRepository.existsByIdAndStepCategoryTrackId(topicKey, track.getId())) {
             throw new EntityNotFoundException("Topic not found in track " + track.getSlug() + ": " + topicKey);
         }
 
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new EntityNotFoundException("User not found: " + userId));
-
         if (done) {
-            Optional<RoadmapUserProgress> existing = userProgressRepository.findByUserIdAndTopicKey(userId, topicKey);
+            Optional<RoadmapUserProgress> existing = userProgressRepository.findByUserIdAndTopicKey(user.getId(), topicKey);
             if (existing.isEmpty()) {
                 RoadmapUserProgress progress = new RoadmapUserProgress();
                 progress.setUser(user);
@@ -95,10 +96,12 @@ public class RoadmapPageService {
                 userProgressRepository.save(progress);
             }
         } else {
-            userProgressRepository.deleteByUserIdAndTopicKey(userId, topicKey);
+            userProgressRepository.deleteByUserIdAndTopicKey(user.getId(), topicKey);
         }
 
-        return getUserProgress(userId, trackSlug);
+        return new UserProgressResponseDTO(
+                userProgressRepository.findCompletedTopicKeysByUserIdAndTrackId(user.getId(), track.getId())
+        );
     }
 
     @Transactional(readOnly = true)
@@ -112,36 +115,15 @@ public class RoadmapPageService {
             throw new EntityNotFoundException("Topic not found: " + topicKey);
         }
 
-        List<RoadmapResource> resources;
-        if (type == null || type.isBlank() || "all".equalsIgnoreCase(type.trim())) {
-            resources = resourceRepository.findByTopicId(topicKey);
-        } else {
-            String normalizedType = normalizeResourceType(type.trim());
-            if (normalizedType == null) {
-                return Collections.emptyList();
-            }
-            resources = resourceRepository.findByTopicIdAndTypeIgnoreCase(topicKey, normalizedType);
-        }
+        List<RoadmapResource> resources = (type == null || type.isBlank() || "all".equalsIgnoreCase(type.trim()))
+                ? resourceRepository.findByTopicId(topicKey)
+                : resourceRepository.findByTopicIdAndTypeIgnoreCase(topicKey, type.trim());
 
         List<TopicResourceResponseDTO> dtos = new ArrayList<>(resources.size());
         for (RoadmapResource res : resources) {
             dtos.add(new TopicResourceResponseDTO(res.getTitle(), res.getUrl()));
         }
         return dtos;
-    }
-
-    private String normalizeResourceType(String type) {
-        String lower = type.toLowerCase();
-        if (lower.equals("videos") || lower.equals("video") || lower.equals("youtube")) {
-            return "videos";
-        }
-        if (lower.equals("docs") || lower.equals("doc") || lower.equals("documentation")) {
-            return "docs";
-        }
-        if (lower.equals("courses") || lower.equals("course") || lower.equals("online_resource")) {
-            return "courses";
-        }
-        return null;
     }
 
     private Track resolveActiveTrack(String trackSlug) {

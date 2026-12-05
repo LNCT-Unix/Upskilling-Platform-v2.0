@@ -56,7 +56,7 @@ public class RevisionRoadmapsClient {
                 .retrieve()
                 .toEntity(String.class), "generateRevisionRoadmap");
     }
-
+    
     public ResponseEntity<String> getMyRevisionRoadmaps(
             String userId,
             String skillSlug,
