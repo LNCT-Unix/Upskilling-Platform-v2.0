@@ -92,7 +92,6 @@ public class SkillGraphService {
                         )
                 );
 
-        // Fetch skills in topological order
         List<Skill> skills = getTopologicalOrder(trackId);
 
         // Fetch all mastery records for this user and track
