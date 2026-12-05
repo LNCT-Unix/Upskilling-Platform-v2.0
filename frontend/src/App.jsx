@@ -1,6 +1,9 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Route, Routes, Navigate } from 'react-router-dom';
 import AppLayout from './components/layout/AppLayout';
+import PrivacyPolicy from "./pages/legal/PrivacyPolicy";
+import TermsOfService from "./pages/legal/TermsOfService";
+import CookiePolicy from "./pages/legal/CookiePolicy";
 import './App.css';
 
 // Lazy-loaded route components for fast initial load & dynamic code-splitting
@@ -49,6 +52,9 @@ function App() {
             <Route path="/roadmap" element={<Roadmap />} />
             <Route path="/MilestoneAssessment" element={<MilestoneAssessment />} />
             <Route path="/milestone-assessment/:skillId" element={<MilestoneAssessment />} />
+            <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+            <Route path="/terms-of-service" element={<TermsOfService />} />
+            <Route path="/cookie-policy" element={<CookiePolicy />} />
           </Route>
 
           {/* Catch-all redirect */}
