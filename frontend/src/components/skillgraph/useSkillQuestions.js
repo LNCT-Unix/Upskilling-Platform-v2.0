@@ -5,7 +5,7 @@ export default function useSkillQuestions() {
   const [result, setResult] = useState({ skillId: null, questions: [], loading: false, error: null });
 
   const fetchForSkill = useCallback(async (skill) => {
-    const skillId = skill?.id || skill?.slug || null;
+    const skillId = skill?.id;
     if (!skill) return [];
     setResult({ skillId, questions: [], loading: true, error: null });
     try {
@@ -30,7 +30,7 @@ export default function useSkillQuestions() {
     }
   }, [fetchForSkill]);
 
-  const matchesSkill = (skill) => result.skillId === (skill?.id || skill?.slug || null);
+  const matchesSkill = (skill) => result.skillId === (skill?.id);
   return {
     questions: result.questions,
     skillId: result.skillId,
