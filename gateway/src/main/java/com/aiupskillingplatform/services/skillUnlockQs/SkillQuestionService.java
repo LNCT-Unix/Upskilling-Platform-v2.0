@@ -1,4 +1,4 @@
-package com.aiupskillingplatform.controllers.milestone;
+package com.aiupskillingplatform.services.skillUnlockQs;
 
 import com.aiupskillingplatform.entities.MilestoneQuestion;
 import com.aiupskillingplatform.entities.Skill;
@@ -10,42 +10,32 @@ import com.aiupskillingplatform.repositories.UserRepository;
 import com.aiupskillingplatform.repositories.UserSkillMasteryRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.security.authentication.AnonymousAuthenticationToken;
-import org.springframework.security.core.Authentication;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.*;
 
-@RestController
-@RequestMapping("/api/skills")
+@Service
 @RequiredArgsConstructor
-public class SkillQuestionController {
+public class SkillQuestionService {
 
     private final SkillRepository skillRepository;
     private final MilestoneQuestionRepository milestoneQuestionRepository;
     private final UserRepository userRepository;
     private final UserSkillMasteryRepository masteryRepository;
 
-    @GetMapping("/{skillId}/questions")
-    public ResponseEntity<List<Map<String, Object>>> getSkillQuestions(
-            @PathVariable String skillId,
-            @RequestParam(defaultValue = "5") int limit) {
-
+    public List<Map<String, Object>> getSkillQuestions(String skillId) {
         Skill skill = resolveSkill(skillId);
         List<MilestoneQuestion> activeQuestions = milestoneQuestionRepository.findBySkillIdAndIsActiveTrue(skill.getId());
 
-        if (activeQuestions.isEmpty()) {
-            throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND,
-                    "No active questions available for skill: " + skill.getName());
+        if (activeQuestions.size() < 5) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Insufficient active questions available for skill: " + skill.getName());
         }
 
-        int cappedLimit = Math.max(1, Math.min(limit, activeQuestions.size()));
-        List<Map<String, Object>> response = new ArrayList<>(cappedLimit);
-        for (int i = 0; i < cappedLimit; i++) {
+        List<Map<String, Object>> response = new ArrayList<>(5);
+        for (int i = 0; i < 5; i++) {
             MilestoneQuestion q = activeQuestions.get(i);
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("id", q.getId().toString());
@@ -55,23 +45,31 @@ public class SkillQuestionController {
             item.put("difficulty", q.getDifficulty() != null ? q.getDifficulty() : "BEGINNER");
             response.add(item);
         }
-
-        return ResponseEntity.ok(response);
+        return response;
     }
 
-    @PatchMapping("/{skillId}/unlock")
-    public ResponseEntity<Map<String, Object>> unlockSkill(
-            @PathVariable String skillId,
-            Authentication authentication) {
-
-        User user = getCurrentUser(authentication);
+    @Transactional
+    public Map<String, Object> unlockSkill(String skillId, String userEmail) {
+        User user = userRepository.findByEmail(userEmail)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
         Skill skill = resolveSkill(skillId);
+        String status = unlockSkill(user, skill);
 
+        return Map.of(
+                "skillId", skill.getId().toString(),
+                "slug", skill.getSlug(),
+                "status", status
+        );
+    }
+
+    @Transactional
+    public String unlockSkill(User user, Skill skill) {
         UserSkillMastery mastery = masteryRepository.findByUserIdAndSkillId(user.getId(), skill.getId())
                 .orElseGet(() -> {
                     UserSkillMastery created = new UserSkillMastery();
                     created.setUser(user);
                     created.setSkill(skill);
+                    created.setCreatedAt(Instant.now());
                     return created;
                 });
 
@@ -81,19 +79,7 @@ public class SkillQuestionController {
             masteryRepository.save(mastery);
         }
 
-        return ResponseEntity.ok(Map.of(
-                "skillId", skill.getId().toString(),
-                "slug", skill.getSlug(),
-                "status", mastery.getStatus()
-        ));
-    }
-
-    private User getCurrentUser(Authentication auth) {
-        if (auth == null || !auth.isAuthenticated() || auth instanceof AnonymousAuthenticationToken) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not authenticated");
-        }
-        return userRepository.findByEmail(auth.getName())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
+        return mastery.getStatus();
     }
 
     private Skill resolveSkill(String identifier) {

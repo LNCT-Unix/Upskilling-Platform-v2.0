@@ -156,7 +156,7 @@ public class SecurityConfig {
                                 "/oauth2/**",
                                 "/login/oauth2/**",
                                 "/track/**",
-                                "/api/tracks/**",
+                                "/api/tracks/*/graph",
                                 "/api/roadmaps/**",
                                 "/api/health",
                                 "/api/auth/oauth2/exchange"

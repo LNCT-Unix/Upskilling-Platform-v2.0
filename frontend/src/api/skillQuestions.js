@@ -23,7 +23,7 @@ export async function fetchQuestionsBySkill(skill) {
     headers["Authorization"] = `Bearer ${token}`;
   }
 
-  const url = `${API_BASE_URL}/skills/${encodeURIComponent(skillIdentifier)}/questions?limit=5`;
+  const url = `${API_BASE_URL}/skills/${encodeURIComponent(skillIdentifier)}/questions`;
   const response = await fetch(url, {
     method: "GET",
     headers,

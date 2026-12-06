@@ -24,7 +24,7 @@ public class AssessmentController {
             Authentication authentication // to get to know which user sent req
             ) {
                 
-        return ResponseEntity.ok(assessmentService.start(trackSlug, authentication));
+        return ResponseEntity.ok(assessmentService.start(trackSlug, authentication.getName()));
     }
 
     // checks the answer,
@@ -35,6 +35,6 @@ public class AssessmentController {
             @PathVariable String trackSlug,
             @Valid @RequestBody SubmitAnswerRequest request,
             Authentication authentication) {
-        return ResponseEntity.ok(assessmentService.submitAnswer(trackSlug, request, authentication));
+        return ResponseEntity.ok(assessmentService.submitAnswer(trackSlug, request, authentication.getName()));
     }
 }
