@@ -21,7 +21,7 @@ public class AssessmentController {
     @GetMapping("/start")
     public ResponseEntity<AssessmentStepResponse> start(
             @PathVariable String trackSlug,
-            @RequestParam(required = false) String difficulty,
+            @RequestParam(defaultValue = "BEGINNER") String difficulty,
             Authentication authentication // to get to know which user sent req
             ) {
                 

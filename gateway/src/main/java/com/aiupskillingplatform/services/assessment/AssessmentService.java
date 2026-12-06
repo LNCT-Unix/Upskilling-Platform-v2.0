@@ -8,26 +8,22 @@ import com.aiupskillingplatform.dto.assessment.SubmitAnswerRequest;
 import com.aiupskillingplatform.entities.Question;
 import com.aiupskillingplatform.entities.Skill;
 import com.aiupskillingplatform.entities.User;
-import com.aiupskillingplatform.entities.UserSkillMastery;
 import com.aiupskillingplatform.repositories.QuestionRepository;
 import com.aiupskillingplatform.repositories.SkillRepository;
 import com.aiupskillingplatform.repositories.UserRepository;
 import com.aiupskillingplatform.repositories.UserSkillMasteryRepository;
+import com.aiupskillingplatform.services.skillUnlockQs.SkillQuestionService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AssessmentService {
@@ -40,22 +36,21 @@ public class AssessmentService {
                     "sql-fundamentals", "client-server-architecture", "dependency-injection-spring-beans"));
 
     private static final String LOCKED = "LOCKED";
-    private static final String UNLOCKED = "UNLOCKED";
 
     private final QuestionRepository questionRepository;
     private final SkillRepository skillRepository;
     private final UserRepository userRepository;
     private final UserSkillMasteryRepository masteryRepository;
+    private final SkillQuestionService skillQuestionService;
     private final ObjectMapper objectMapper;
 
     // Starts assessment and returns initial question
     @Transactional(readOnly = true)
-    public AssessmentStepResponse start(String trackSlug, String difficulty, Authentication auth) {
+    public AssessmentStepResponse start(String trackName, String difficulty, Authentication auth) {
         
         //Load all the skills that will be questioned on using the function from the Track assesment skils map : 
         // getSkillsForTrack or throw exception
-        List<String> slugs = getSkillsForTrack(trackSlug); //It tells if the request from teh frontend has a valid track
-        
+        List<String> slugs = getSkillsForTrack(trackName); //It tells if the request from teh frontend has a valid track
         //Authenticate the user (token validation)
         User user = currentUser(auth);
         return buildStep(slugs, 0, normalizeDifficulty(difficulty), user);
@@ -63,8 +58,8 @@ public class AssessmentService {
 
     // Grades submitted answer and advances to next question
     @Transactional
-    public AnswerResultResponse submitAnswer(String trackSlug, SubmitAnswerRequest req, Authentication auth) {
-        List<String> slugs = getSkillsForTrack(trackSlug);
+    public AnswerResultResponse submitAnswer(String trackName, SubmitAnswerRequest req, Authentication auth) {
+        List<String> slugs = getSkillsForTrack(trackName);
         User user = currentUser(auth);
 
         Question question = questionRepository.findById(req.getQuestionId())
@@ -81,7 +76,7 @@ public class AssessmentService {
 
         boolean correct = isCorrect(question, req.getSelectedAnswer());
         if (correct) {
-            unlockIfLocked(user, skill);
+            skillQuestionService.unlockSkill(user, skill);
         }
 
         AssessmentStepResponse next =
@@ -100,17 +95,17 @@ public class AssessmentService {
                     "Assessment completed successfully.");
         }
 
-        Skill skill = skillRepository.findBySlugAndActiveTrue(slugs.get(index))
+        Skill currSkillToBeAssessed = skillRepository.findBySlugAndActiveTrue(slugs.get(index))
                 .orElseThrow(() -> notFound("Skill not found: " + slugs.get(index)));
 
-        Question question = pickQuestion(skill, difficulty)
-                .orElseThrow(() -> notFound("No questions available for skill: " + skill.getSlug()));
+        Question question = pickQuestion(currSkillToBeAssessed, difficulty)
+                .orElseThrow(() -> notFound("No questions available for skill: " + currSkillToBeAssessed.getSlug()));
 
         AssessmentSkillDTO skillDTO = new AssessmentSkillDTO(
-                skill.getId(), skill.getName(), skill.getSlug(),
-                skill.getCategory() != null ? skill.getCategory().getName() : null,
-                skill.getCategory() != null ? skill.getCategory().getId() : null,
-                statusFor(user, skill));
+                currSkillToBeAssessed.getId(), currSkillToBeAssessed.getName(), currSkillToBeAssessed.getSlug(),
+                currSkillToBeAssessed.getCategory() != null ? currSkillToBeAssessed.getCategory().getName() : null,
+                currSkillToBeAssessed.getCategory() != null ? currSkillToBeAssessed.getCategory().getId() : null,
+                statusFor(user, currSkillToBeAssessed));
 
         AssessmentQuestionDTO questionDTO = new AssessmentQuestionDTO(
                 question.getId(), question.getQuestionText(), question.getQuestionType(),
@@ -121,19 +116,15 @@ public class AssessmentService {
     }
 
     // Retrieves list of skill slugs for track
-    private List<String> getSkillsForTrack(String trackSlug) {
-        List<String> slugs = TRACK_ASSESSMENT_SKILLS.get(trackSlug);
-        if (slugs == null) throw notFound("Unknown track: " + trackSlug);
+    private List<String> getSkillsForTrack(String trackName) {
+        List<String> slugs = TRACK_ASSESSMENT_SKILLS.get(trackName);
+        if (slugs == null) throw notFound("Unknown track: " + trackName);
         return slugs;
     }
 
     // Resolves authenticated user from security context
     private User currentUser(Authentication auth) {
-        if (auth == null || !auth.isAuthenticated() || auth instanceof AnonymousAuthenticationToken) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-        }
-        return userRepository.findByEmail(auth.getName())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        return userRepository.findByEmail(auth.getName()).orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
     }
 
     // Checks if selected answer matches correct answer
@@ -141,30 +132,6 @@ public class AssessmentService {
         return q.getCorrectAnswer() != null
                 && selected != null
                 && q.getCorrectAnswer().trim().equalsIgnoreCase(selected.trim());
-    }
-
-    // Unlocks skill if currently locked or not assessed by the User whos giving test
-    private void unlockIfLocked(User user, Skill skill) {
-        //Find the row in table
-        UserSkillMastery mastery = masteryRepository.findByUserIdAndSkillId(user.getId(), skill.getId())
-                .orElseGet(() -> {
-                    UserSkillMastery m = new UserSkillMastery();
-                    m.setUser(user);
-                    m.setSkill(skill);
-                    m.setMasteryScore(0.0); //Ignored
-                    m.setConfidenceScore(0.0);//Ignored
-                    m.setEvidenceCount(0);//Ignored
-                    m.setStatus(LOCKED);
-                    m.setCreatedAt(Instant.now());
-                    return m;
-                });
-            //Checks if the skill status is empty(null) or skill status is LOCKED, if it is then it unlocks it and updates the status.
-        if (mastery.getStatus() == null || LOCKED.equals(mastery.getStatus())) {
-            mastery.setStatus(UNLOCKED);
-            mastery.setUpdatedAt(Instant.now());
-            masteryRepository.save(mastery);
-            log.info("Skill {} unlocked for user {}", skill.getSlug(), user.getId());
-        }
     }
 
     // Returns user's status for a skill
