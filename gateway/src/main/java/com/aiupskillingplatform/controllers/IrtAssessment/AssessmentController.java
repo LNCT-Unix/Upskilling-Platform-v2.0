@@ -21,10 +21,11 @@ public class AssessmentController {
     @GetMapping("/start")
     public ResponseEntity<AssessmentStepResponse> start(
             @PathVariable String trackSlug,
+            @RequestParam(required = false) String difficulty,
             Authentication authentication // to get to know which user sent req
             ) {
                 
-        return ResponseEntity.ok(assessmentService.start(trackSlug, authentication.getName()));
+        return ResponseEntity.ok(assessmentService.start(trackSlug, difficulty, authentication));
     }
 
     // checks the answer,
@@ -35,6 +36,6 @@ public class AssessmentController {
             @PathVariable String trackSlug,
             @Valid @RequestBody SubmitAnswerRequest request,
             Authentication authentication) {
-        return ResponseEntity.ok(assessmentService.submitAnswer(trackSlug, request, authentication.getName()));
+        return ResponseEntity.ok(assessmentService.submitAnswer(trackSlug, request, authentication));
     }
 }

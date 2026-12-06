@@ -49,6 +49,7 @@ public class AssessmentService {
     private final ObjectMapper objectMapper;
 
     // Starts assessment and returns initial question
+    @Transactional(readOnly = true)
     public AssessmentStepResponse start(String trackSlug, String difficulty, Authentication auth) {
         
         //Load all the skills that will be questioned on using the function from the Track assesment skils map : 
@@ -66,7 +67,7 @@ public class AssessmentService {
         List<String> slugs = getSkillsForTrack(trackSlug);
         User user = currentUser(auth);
 
-        Question question = questionRepository.findById(req.questionId())
+        Question question = questionRepository.findById(req.getQuestionId())
                 .orElseThrow(() -> notFound("Question not found"));
 
         Skill skill = questionRepository.findSkillsByQuestionId(question.getId()).stream()
@@ -78,13 +79,13 @@ public class AssessmentService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Question does not belong to this assessment");
         }
 
-        boolean correct = isCorrect(question, req.selectedAnswer());
+        boolean correct = isCorrect(question, req.getSelectedAnswer());
         if (correct) {
             unlockIfLocked(user, skill);
         }
 
         AssessmentStepResponse next =
-                buildStep(slugs, answeredIndex + 1, normalizeDifficulty(req.difficulty()), user);
+                buildStep(slugs, answeredIndex + 1, normalizeDifficulty(req.getDifficulty()), user);
 
         return new AnswerResultResponse(correct, question.getCorrectAnswer(), question.getExplanation(), next);
     }
