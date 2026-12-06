@@ -12,17 +12,54 @@ function toSkillSlug(title) {
     .replace(/^-|-$/g, "");
 }
 
-function quickTestAnswerIsCorrect(question) {
-  const normalize = (value) => String(value ?? "").trim().toUpperCase();
-  const selectedAnswer = normalize(question.selectedAnswer);
-  const correctAnswer = normalize(question.correctAnswer);
-  if (!selectedAnswer || !correctAnswer) return false;
-  if (selectedAnswer === correctAnswer) return true;
+// Quick test (opened from the skill graph)
 
-  const answerOption = Object.entries(question.options || {}).find(([key, text]) =>
-    normalize(key) === correctAnswer || normalize(text) === correctAnswer
+const QUICK_TEST_PASS_MARK = 4;
+
+// The backend stores the correct answer as the option letter (A, B, C or D).
+const isCorrect = (question) => question.selectedAnswer === question.correctAnswer;
+
+// Turns the questions from the skill graph into the shape this page displays.
+function toQuickTestQuestions(questions) {
+  return questions.map((question, index) => ({
+    questionId: question.id,
+    questionOrder: index + 1,
+    questionText: question.text,
+    options: question.options,
+    correctAnswer: question.correctAnswer,
+    selectedAnswer: null,
+  }));
+}
+
+// Counts the correct answers and unlocks the skill when the user passed.
+// Returns null when the login expired (apiFetch already sent the user to /login).
+async function submitQuickTest({ questions, skillId, apiFetch }) {
+  if (questions.some((question) => !question.correctAnswer)) {
+    throw new Error("The answer key is missing from the Quick Test response. Refresh the page and try again.");
+  }
+
+  const correctCount = questions.filter(isCorrect).length;
+  const passed = correctCount >= QUICK_TEST_PASS_MARK;
+  const unlocked = passed
+    ? await apiFetch(`/skills/${encodeURIComponent(skillId)}/unlock`, { method: "PATCH" })
+    : null;
+  if (passed && !unlocked) return null;
+
+  return { localSubmission: true, correctCount, passed, unlockStatus: unlocked?.status || "LOCKED" };
+}
+
+function QuickTestSummary({ result }) {
+  return (
+    <>
+      <h1 className="text-2xl font-extrabold">Quick Test Completed</h1>
+      <p className="text-slate-600">
+        You got {result.correctCount} correct. You need {QUICK_TEST_PASS_MARK} correct answers to unlock this skill.
+      </p>
+      <p className={`font-semibold ${result.passed ? "text-emerald-700" : "text-rose-700"}`}>
+        {result.passed ? `Skill unlocked (${result.unlockStatus}).` : "Not enough correct answers. Skill remains locked."}
+      </p>
+    </>
   );
-  return answerOption ? normalize(answerOption[0]) === selectedAnswer : false;
 }
 
 export default function MilestoneAssessment() {
@@ -93,14 +130,7 @@ export default function MilestoneAssessment() {
     try {
       if (isFrontendQuickTest) {
         setAttempt({ skillName: location.state?.skillName || skillId, attemptNumber: 1 });
-        setQuestions(quickTestQuestions.map((question, questionIndex) => ({
-          questionId: question.id,
-          questionOrder: questionIndex + 1,
-          questionText: question.text || question.questionText,
-          options: question.options || {},
-          correctAnswer: question.correctAnswer ?? question.correct_answer ?? null,
-          selectedAnswer: null,
-        })));
+        setQuestions(toQuickTestQuestions(quickTestQuestions));
         return;
       }
       const started = await apiFetch("/milestones/start", {
@@ -129,7 +159,7 @@ export default function MilestoneAssessment() {
   }, [skillId, startAssessment]);
 
   async function handleSelect(questionId, optionKey) {
-    if ((!attempt && !isFrontendQuickTest) || submitting) return;
+    if (!attempt || submitting) return;
     const prevAnswer = questions[index]?.selectedAnswer ?? null;
     setError("");
     setQuestions((prev) =>
@@ -152,29 +182,13 @@ export default function MilestoneAssessment() {
   }
 
   async function handleSubmit() {
-    if ((!attempt && !isFrontendQuickTest) || submitting) return;
+    if (!attempt || submitting) return;
     setSubmitting(true);
     setError("");
     try {
       if (isFrontendQuickTest) {
-        if (questions.some((question) => question.correctAnswer == null || question.correctAnswer === "")) {
-          setError("The answer key is missing from the Quick Test response. Refresh the page and try again.");
-          return;
-        }
-        const correctCount = questions.filter(quickTestAnswerIsCorrect).length;
-        const passed = correctCount >= 4;
-        const unlocked = passed
-          ? await apiFetch(`/skills/${encodeURIComponent(skillId)}/unlock`, { method: "PATCH" })
-          : null;
-        if (passed && !unlocked) return;
-        setResult({
-          localSubmission: true,
-          totalQuestions: questions.length,
-          answeredCount,
-          correctCount,
-          passed,
-          unlockStatus: unlocked?.status || "LOCKED",
-        });
+        const quickTestResult = await submitQuickTest({ questions, skillId, apiFetch });
+        if (quickTestResult) setResult(quickTestResult);
         return;
       }
       const data = await apiFetch(`/milestones/${attempt.attemptId}/submit`, { method: "POST" });
@@ -215,13 +229,7 @@ export default function MilestoneAssessment() {
           {!loading && result && (
             <div className={`${card} text-center`}>
               {result.localSubmission ? (
-                <>
-                  <h1 className="text-2xl font-extrabold">Quick Test Completed</h1>
-                  <p className="text-slate-600">You got {result.correctCount} correct. You need 4 correct answers to unlock this skill.</p>
-                  <p className={`font-semibold ${result.passed ? "text-emerald-700" : "text-rose-700"}`}>
-                    {result.passed ? `Skill unlocked (${result.unlockStatus}).` : "Not enough correct answers. Skill remains locked."}
-                  </p>
-                </>
+                <QuickTestSummary result={result} />
               ) : (
                 <>
               <span className={`inline-block rounded-full px-3.5 py-1 text-xs font-bold ${result.passed ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"}`}>
