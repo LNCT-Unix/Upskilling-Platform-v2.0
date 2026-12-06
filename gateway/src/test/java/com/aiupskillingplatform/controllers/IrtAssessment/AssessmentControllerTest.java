@@ -134,6 +134,6 @@ class AssessmentControllerTest {
                 UUID.randomUUID(), "Which type holds integers?", "MCQ",
                 Map.of("A", "float", "B", "int"), difficulty
         );
-        return new AssessmentStepResponse(0, 1, 12, false, skill, question, "Question 1 of 12");
+        return new AssessmentStepResponse(0, 1, 12, false, skill, question);
     }
 }

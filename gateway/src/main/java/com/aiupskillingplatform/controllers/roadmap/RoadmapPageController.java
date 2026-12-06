@@ -55,7 +55,7 @@ public class RoadmapPageController {
     public ResponseEntity<List<TopicResourceResponseDTO>> getTopicResources(
             @PathVariable String topicKey,
             @RequestParam(required = false) String type,
-            @RequestParam(required = false) String track) {
+            @RequestParam(required = true) String track) {
         return ResponseEntity.ok(roadmapPageService.getTopicResources(topicKey, type, track));
     }
 

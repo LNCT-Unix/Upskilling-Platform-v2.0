@@ -70,9 +70,7 @@ public class AssessmentService {
                 .orElseThrow(() -> notFound("Question is not linked to a skill"));
 
         int answeredIndex = slugs.indexOf(skill.getSlug());
-        if (answeredIndex < 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Question does not belong to this assessment");
-        }
+        if (answeredIndex < 0)throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Question does not belong to this assessment");
 
         boolean correct = isCorrect(question, req.getSelectedAnswer());
         if (correct) {
@@ -91,8 +89,7 @@ public class AssessmentService {
         /*index tracks the number of questions that have been assessed upon and total is the total skills/questions
         that will be assessed */
         if (index >= total) {
-            return new AssessmentStepResponse(total, total, total, true, null, null,
-                    "Assessment completed successfully.");
+            return new AssessmentStepResponse(total, total, total, true, null, null);
         }
 
         Skill currSkillToBeAssessed = skillRepository.findBySlugAndActiveTrue(slugs.get(index))
@@ -111,8 +108,7 @@ public class AssessmentService {
                 question.getId(), question.getQuestionText(), question.getQuestionType(),
                 parseOptions(question.getOptionData()), question.getDifficulty());
 
-        return new AssessmentStepResponse(index, index + 1, total, false, skillDTO, questionDTO,
-                "Question %d of %d".formatted(index + 1, total));
+        return new AssessmentStepResponse(index, index + 1, total, false, skillDTO, questionDTO);
     }
 
     // Retrieves list of skill slugs for track
@@ -124,7 +120,7 @@ public class AssessmentService {
 
     // Resolves authenticated user from security context
     private User currentUser(Authentication auth) {
-        return userRepository.findByEmail(auth.getName()).orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        return userRepository.findByEmail(auth.getName()).orElseThrow(() ->notFound("Email not found :("));
     }
 
     // Checks if selected answer matches correct answer

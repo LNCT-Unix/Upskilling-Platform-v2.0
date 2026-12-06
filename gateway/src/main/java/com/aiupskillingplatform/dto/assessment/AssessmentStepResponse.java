@@ -15,6 +15,5 @@ public class AssessmentStepResponse {
     private boolean completed;
     private AssessmentSkillDTO skill;
     private AssessmentQuestionDTO question;
-    private String message;
 }
 

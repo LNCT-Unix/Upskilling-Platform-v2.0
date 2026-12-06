@@ -24,7 +24,7 @@ public class RoadmapPageService {
 
     @Transactional(readOnly = true) //improves performance cause persistanceContext has lower load
     public RoadmapStructureResponseDTO getRoadmapStructure(String trackName) {
-        Track track = resolveActiveTrack(trackName);
+        Track track = resolveSkill(trackName);
         List<RoadmapCategory> categories = roadmapCategoryRepository.findByTrackIdOrderByIdAsc(track.getId());
         List<RoadmapStep> steps = stepRepository.findByCategoryTrackIdOrderByIdAsc(track.getId());
         List<RoadmapTopic> topics = topicRepository.findByTrackIdOrderByOrderAsc(track.getId());
@@ -67,13 +67,13 @@ public class RoadmapPageService {
                     catSteps
             ));
         }
-
+        //Using a record so no constructor required
         return new RoadmapStructureResponseDTO(categoryDTOs);
     }
 
     @Transactional(readOnly = true)
     public UserProgressResponseDTO getUserProgress(UUID userId, String trackName) {
-        Track track = resolveActiveTrack(trackName);
+        Track track = resolveSkill(trackName);
         return new UserProgressResponseDTO(
                 userProgressRepository.findCompletedTopicKeysByUserIdAndTrackId(userId, track.getId())
         );
@@ -81,7 +81,7 @@ public class RoadmapPageService {
 
     @Transactional
     public UserProgressResponseDTO updateProgress(User user, String trackName, String topicKey, boolean done) {
-        Track track = resolveActiveTrack(trackName);
+        Track track = resolveSkill(trackName);
         if (!topicRepository.existsByIdAndStepCategoryTrackId(topicKey, track.getId())) {
             throw new EntityNotFoundException("Topic not found in track " + track.getSlug() + ": " + topicKey);
         }
@@ -107,7 +107,8 @@ public class RoadmapPageService {
     @Transactional(readOnly = true)
     public List<TopicResourceResponseDTO> getTopicResources(String topicKey, String type, String trackName) {
         if (trackName != null && !trackName.isBlank()) {
-            Track track = resolveActiveTrack(trackName);
+            Track track = resolveSkill(trackName);
+            
             if (!topicRepository.existsByIdAndStepCategoryTrackId(topicKey, track.getId())) {
                 throw new EntityNotFoundException("Topic not found in track " + track.getSlug() + ": " + topicKey);
             }
@@ -126,11 +127,9 @@ public class RoadmapPageService {
         return dtos;
     }
 
-    private Track resolveActiveTrack(String trackName) {
-        if (trackName == null || trackName.isBlank()) {
-            throw new IllegalArgumentException("Track slug is required");
-        }
+    private Track resolveSkill(String trackName) {
         return trackRepository.findBySlugAndActiveTrue(trackName.trim())
                 .orElseThrow(() -> new EntityNotFoundException("Track not found: " + trackName));
     }
+
 }
