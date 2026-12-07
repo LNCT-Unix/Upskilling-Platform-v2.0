@@ -33,7 +33,7 @@ public class SkillQuestionService {
         if (activeQuestions.size() < 5) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Insufficient active questions available for skill: " + skill.getName());
         }
-
+    
         List<Map<String, Object>> response = new ArrayList<>(5);
         for (int i = 0; i < 5; i++) {
             MilestoneQuestion q = activeQuestions.get(i);

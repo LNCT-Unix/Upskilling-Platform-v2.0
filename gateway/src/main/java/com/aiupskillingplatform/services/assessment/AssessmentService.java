@@ -77,8 +77,12 @@ public class AssessmentService {
             skillQuestionService.unlockSkill(user, skill);
         }
 
+        String currentDifficulty = (req.getDifficulty() != null && !req.getDifficulty().isBlank())
+                ? req.getDifficulty()
+                : question.getDifficulty();
+
         AssessmentStepResponse next =
-                buildStep(slugs, answeredIndex + 1, normalizeDifficulty(req.getDifficulty()), user);
+                buildStep(slugs, answeredIndex + 1, normalizeDifficulty(currentDifficulty, correct), user);
 
         return new AnswerResultResponse(correct, question.getCorrectAnswer(), question.getExplanation(), next);
     }
@@ -147,12 +151,37 @@ public class AssessmentService {
 
     // Normalizes difficulty string to BEGINNER, MEDIUM, or HARD
     private String normalizeDifficulty(String difficulty) {
-        if (difficulty == null || difficulty.isBlank()) return "BEGINNER";
-        return switch (difficulty.trim().toUpperCase()) {
-            case "BEGINNER", "EASY", "LOW" -> "BEGINNER";
-            case "MEDIUM", "INTERMEDIATE", "MID" -> "MEDIUM";
-            case "HARD", "ADVANCED", "DIFFICULT" -> "HARD";
-            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid difficulty");
+        return normalizeDifficulty(difficulty, null);
+    }
+
+    // Normalizes difficulty and steps it up on a correct answer or down on an incorrect answer
+    private String normalizeDifficulty(String difficulty, Boolean correct) {
+        String normalized;
+        if (difficulty == null || difficulty.isBlank()) {
+            normalized = "BEGINNER";
+        } else {
+            normalized = switch (difficulty.trim().toUpperCase()) {
+                case "BEGINNER", "EASY", "LOW" -> "BEGINNER";
+                case "MEDIUM", "INTERMEDIATE", "MID" -> "MEDIUM";
+                case "HARD", "ADVANCED", "DIFFICULT" -> "HARD";
+                default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid difficulty");
+            };
+        }
+
+        if (correct == null) return normalized;
+
+        if (correct) {
+            return switch (normalized) {
+                case "BEGINNER" -> "MEDIUM";
+                case "MEDIUM", "HARD" -> "HARD";
+                default -> normalized;
+            };
+        }
+
+        return switch (normalized) {
+            case "HARD" -> "MEDIUM";
+            case "MEDIUM", "BEGINNER" -> "BEGINNER";
+            default -> normalized;
         };
     }
 
