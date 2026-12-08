@@ -3,7 +3,7 @@ const MilestoneAdaptation = require("../models/MilestoneAdaptation.js");
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
-const MODEL_NAME = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+const MODEL_NAME = process.env.GEMINI_MODEL;
 const ADAPTATION_PROMPT_VERSION = "milestone-adaptation-v1";
 const AI_TIMEOUT_MS = 45000;
 
@@ -208,7 +208,7 @@ Generate ONLY a focused conceptual recovery plan for this failed milestone:
 3. A practical step-by-step study checklist to prepare for retaking the milestone test.
 
 Failed Milestone Skill: ${displaySkill} (slug: ${skillSlug})
-Score: ${score ?? "Not provided"} / ${totalQuestions}
+Score: ${score } / ${totalQuestions}
 Questions Answered Incorrectly: ${JSON.stringify(wrongQuestions)}
 Existing Static Roadmap Topics for this Skill: ${JSON.stringify(existingTopics)}
 Already Seen Resource URLs (DO NOT repeat these URLs): ${JSON.stringify(existingResourceUrls)}

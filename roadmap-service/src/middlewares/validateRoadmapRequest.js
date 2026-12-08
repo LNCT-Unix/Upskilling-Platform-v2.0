@@ -1,7 +1,7 @@
 function isNonEmptyString(val) {
   return typeof val === "string" && val.trim().length > 0;
 }
-
+//to find userid from post , patch , get all methods , this will work for all
 function requireUserId(req, res, next) {
   const rawUserId =
     req.query?.userId ?? req.body?.userId ?? req.headers["x-user-id"];
@@ -35,7 +35,7 @@ function validateMilestoneFailedRequest(req, res, next) {
     wrongQuestions,
     existingTopics,
     existingResourceUrls
-  } = req.body || {};
+  } = req.body || {}; //handles if request body is missing
 
   if (
     userId === undefined ||

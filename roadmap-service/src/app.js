@@ -8,7 +8,7 @@ const app = express();
 
 const roadmapRoutes = require("./routes/roadmapRoutes.js");
 app.use(cors());
-app.use("/api/webhooks", githubRoutes);
+
 app.use(express.json());
 
 app.use((req, res, next) => {

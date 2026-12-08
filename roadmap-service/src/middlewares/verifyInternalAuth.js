@@ -1,3 +1,4 @@
+//crypto it provide encryption , randon token generation
 const crypto = require("crypto");
 
 function verifyInternalAuth(req, res, next) {
@@ -17,7 +18,7 @@ function verifyInternalAuth(req, res, next) {
       message: "Unauthorized internal request"
     });
   }
-
+//buffer covert raw Utf-8 BYTES
   const expectedBuf = Buffer.from(expected);
   const providedBuf = Buffer.from(provided);
 
