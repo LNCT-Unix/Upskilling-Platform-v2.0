@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useRoadmapData } from "./useRoadmapData";
 import {
@@ -33,6 +33,7 @@ export default function Roadmap() {
   const {
     categories,
     completed,
+    skillStatuses,
     error,
     loadResources,
     loading,
@@ -42,6 +43,10 @@ export default function Roadmap() {
     setResourceError,
     toggleTopic,
   } = useRoadmapData(track);
+
+  const categoryParam = searchParams.get("category");
+  const stepParam = searchParams.get("step");
+  const deepLinkAppliedRef = useRef(false);
 
   // UI states
   const [openCategory, setOpenCategory] = useState(null);
@@ -53,6 +58,23 @@ export default function Roadmap() {
   const allSteps = useMemo(() => {
     return categories.flatMap((category) => category.steps || []);
   }, [categories]);
+
+  const getSkillStatus = useCallback(
+    (step) => {
+      if (!step?.skillId) return null;
+      const status = (skillStatuses?.[step.skillId] || "").toUpperCase();
+      return status || null;
+    },
+    [skillStatuses]
+  );
+
+  const isSkillUnlockedOrMastered = useCallback(
+    (step) => {
+      const status = getSkillStatus(step);
+      return status === "UNLOCKED" || status === "MASTERED" || status === "COMPLETED";
+    },
+    [getSkillStatus]
+  );
 
   // Check whether all topics in a given step are completed
   const isStepDone = useCallback(
@@ -69,9 +91,11 @@ export default function Roadmap() {
   );
 
   // Check whether a step is unlocked
-  // The very first step is unlocked by default; every subsequent step unlocks after its predecessor is completed.
+  // Unlocks if it is the first step, its predecessor is completed, or its linked skill is unlocked/mastered.
   const isStepUnlocked = useCallback(
     (step) => {
+      if (isSkillUnlockedOrMastered(step)) return true;
+
       const currentId = getStepId(step);
       const currentIndex = allSteps.findIndex(
         (item) => String(getStepId(item)) === String(currentId)
@@ -82,8 +106,32 @@ export default function Roadmap() {
 
       return isStepDone(allSteps[currentIndex - 1]);
     },
-    [allSteps, isStepDone]
+    [allSteps, isSkillUnlockedOrMastered, isStepDone]
   );
+
+  useEffect(() => {
+    if (deepLinkAppliedRef.current || categories.length === 0) return;
+    if (!categoryParam && !stepParam) return;
+
+    const targetCategory =
+      categories.find((cat) => categoryParam && String(cat.id) === String(categoryParam)) ||
+      categories.find((cat) =>
+        (cat.steps || []).some((step) => stepParam && String(getStepId(step)) === String(stepParam))
+      );
+
+    if (targetCategory) {
+      setOpenCategory(targetCategory.id);
+      if (stepParam) {
+        const targetStep = (targetCategory.steps || []).find(
+          (step) => String(getStepId(step)) === String(stepParam)
+        );
+        if (targetStep && isStepUnlocked(targetStep)) {
+          setOpenStep(getStepId(targetStep));
+        }
+      }
+      deepLinkAppliedRef.current = true;
+    }
+  }, [categories, categoryParam, isStepUnlocked, stepParam]);
 
   // Category status calculation
   const getCategoryStatus = useCallback(
@@ -92,7 +140,7 @@ export default function Roadmap() {
       if (steps.length > 0 && steps.every(isStepDone)) {
         return "Completed";
       }
-      if (steps.length > 0 && isStepUnlocked(steps[0])) {
+      if (steps.some(isStepUnlocked)) {
         return "In Progress";
       }
       return "Locked";
@@ -231,6 +279,9 @@ export default function Roadmap() {
                 const allTopicsCompleted = isStepDone(step);
 
                 const status = getStepStatus(step);
+                const skillStatus = getSkillStatus(step);
+                const isSkillMastered = skillStatus === "MASTERED" || skillStatus === "COMPLETED";
+                const isSkillUnlocked = skillStatus === "UNLOCKED" || skillStatus === "AVAILABLE";
                 const locked = status === "Locked" || status === "LOCKED";
                 const isOpen = openStep === id;
 
@@ -241,26 +292,53 @@ export default function Roadmap() {
                       locked ? "opacity-60" : ""
                     }`}
                   >
-                    <button
-                      disabled={locked}
-                      onClick={() => setOpenStep(isOpen ? null : id)}
-                      className={`w-full p-5 flex items-center justify-between text-left ${
-                        locked ? "cursor-not-allowed" : "cursor-pointer"
-                      }`}
-                    >
-                      <h4 className="text-lg font-bold text-slate-800">
-                        {locked && "🔒 "}
-                        {id}. {title}
-                      </h4>
-
-                      <span
-                        className={`text-xs font-bold px-3 py-1.5 rounded-full ${
-                          badgeStyle[status] || "bg-slate-100 text-slate-500"
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-5">
+                      <button
+                        disabled={locked}
+                        onClick={() => setOpenStep(isOpen ? null : id)}
+                        className={`flex-1 text-left ${
+                          locked ? "cursor-not-allowed" : "cursor-pointer"
                         }`}
                       >
-                        {status}
-                      </span>
-                    </button>
+                        <h4 className="text-lg font-bold text-slate-800">
+                          {locked && "🔒 "}
+                          {id}. {title}
+                        </h4>
+                      </button>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {isSkillMastered && (
+                          <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700">
+                            Skill Mastered
+                          </span>
+                        )}
+                        {!isSkillMastered && isSkillUnlocked && (
+                          <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-violet-100 text-violet-700">
+                            Skill Unlocked
+                          </span>
+                        )}
+                        {(step.skillId || step.skillSlug) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              navigate(
+                                `/skills?skill=${encodeURIComponent(step.skillId || step.skillSlug)}`
+                              )
+                            }
+                            className="text-xs font-semibold text-violet-700 hover:underline cursor-pointer px-2 py-1"
+                          >
+                            View in Skill Graph
+                          </button>
+                        )}
+                        <span
+                          className={`text-xs font-bold px-3 py-1.5 rounded-full ${
+                            badgeStyle[status] || "bg-slate-100 text-slate-500"
+                          }`}
+                        >
+                          {status}
+                        </span>
+                      </div>
+                    </div>
 
                     {/* Topics */}
                     {isOpen && (
@@ -410,8 +488,8 @@ export default function Roadmap() {
                               onClick={() => {
                                 const skillIdentifier =
                                   step.skillId ||
-                                  step.slug ||
                                   step.skillSlug ||
+                                  step.slug ||
                                   (title || "")
                                     .toLowerCase()
                                     .replace(/\band\b/g, "")

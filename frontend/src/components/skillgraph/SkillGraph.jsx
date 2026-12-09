@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { ArrowRight } from "lucide-react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { ArrowRight, Map as MapIcon } from "lucide-react";
 import { API_BASE_URL } from "../../api/config";
 import { clearAuthSession, getAuthToken } from "../../api/auth";
 import SkillCanvas from "./SkillCanvas";
@@ -44,6 +44,7 @@ function GraphHeader({
   category,
   onCategoryChange,
   selectedNode,
+  onOpenInRoadmap,
   onTakeQuickTest,
   quickTestLoading,
   quickTestError,
@@ -84,29 +85,39 @@ function GraphHeader({
           </select>
         </div>
 
-        {showQuickTest && (
-          <div className="ml-auto flex items-center gap-3">
+        {selectedNode && (
+          <div className="ml-auto flex flex-wrap items-center gap-3">
             <span className="hidden text-xs text-slate-500 sm:inline">
               Selected: <span className="font-semibold text-slate-700">{selectedNode.name}</span>
             </span>
             <button
               type="button"
-              onClick={onTakeQuickTest}
-              disabled={quickTestLoading}
-              className="inline-flex items-center gap-2 rounded-full bg-violet-600 px-5 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-violet-700 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+              onClick={onOpenInRoadmap}
+              className="inline-flex items-center gap-2 rounded-full border border-violet-200 bg-violet-50 px-4 py-2 text-sm font-semibold text-violet-700 transition-colors hover:bg-violet-100 cursor-pointer"
             >
-              {quickTestLoading ? (
-                <>
-                  <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                  <span>Loading test...</span>
-                </>
-              ) : (
-                <>
-                  <span>Take Quick Test</span>
-                  <ArrowRight className="h-4 w-4" />
-                </>
-              )}
+              <MapIcon className="h-4 w-4" />
+              <span>Open in Roadmap</span>
             </button>
+            {showQuickTest && (
+              <button
+                type="button"
+                onClick={onTakeQuickTest}
+                disabled={quickTestLoading}
+                className="inline-flex items-center gap-2 rounded-full bg-violet-600 px-5 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-violet-700 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {quickTestLoading ? (
+                  <>
+                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                    <span>Loading test...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Take Quick Test</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </>
+                )}
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -129,6 +140,8 @@ function GraphHeader({
 
 export default function SkillGraph({ onStartAssessment }) {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const skillParam = searchParams.get("skill");
   const [rawNodes, setRawNodes] = useState([]);
   const [rawEdges, setRawEdges] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
@@ -161,16 +174,21 @@ export default function SkillGraph({ onStartAssessment }) {
       const nodes = Array.isArray(data.nodes) ? data.nodes : [];
       setRawNodes(nodes);
       setRawEdges(Array.isArray(data.edges) ? data.edges : []);
-      setSelectedId((previous) =>
-        previous && nodes.some((node) => node.id === previous) ? previous : null
-      );
+      setSelectedId((previous) => {
+        if (previous && nodes.some((node) => node.id === previous)) return previous;
+        if (skillParam) {
+          const matched = nodes.find((node) => node.id === skillParam || node.slug === skillParam);
+          if (matched) return matched.id;
+        }
+        return null;
+      });
     } catch (err) {
       console.error("Skill graph error:", err);
       setError(err.message || "Failed to load skill graph");
     } finally {
       setLoading(false);
     }
-  }, [navigate]);
+  }, [navigate, skillParam]);
 
   useEffect(() => { loadGraph(); }, [loadGraph]);
 
@@ -198,6 +216,19 @@ export default function SkillGraph({ onStartAssessment }) {
     if (nextCategory !== "ALL" && selectedNode?.categoryName !== nextCategory) {
       setSelectedId(null);
     }
+  }
+
+  function handleOpenInRoadmap() {
+    if (!selectedNode) return;
+    const params = new URLSearchParams();
+    if (selectedNode.roadmapCategoryId != null) {
+      params.set("category", String(selectedNode.roadmapCategoryId));
+    }
+    if (selectedNode.roadmapStepId != null) {
+      params.set("step", String(selectedNode.roadmapStepId));
+    }
+    const query = params.toString();
+    navigate(query ? `/roadmap?${query}` : "/roadmap");
   }
 
   async function handleTakeQuickTest() {
@@ -235,6 +266,7 @@ export default function SkillGraph({ onStartAssessment }) {
         category={selectedCategory}
         onCategoryChange={handleCategoryChange}
         selectedNode={selectedNode}
+        onOpenInRoadmap={handleOpenInRoadmap}
         onTakeQuickTest={handleTakeQuickTest}
         quickTestLoading={questionStateMatchesSkill && questionsLoading}
         quickTestError={questionStateMatchesSkill ? questionsError : null}

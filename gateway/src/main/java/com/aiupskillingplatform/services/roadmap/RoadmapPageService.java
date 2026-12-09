@@ -21,6 +21,7 @@ public class RoadmapPageService {
     private final RoadmapResourceRepository resourceRepository;
     private final RoadmapUserProgressRepository userProgressRepository;
     private final TrackRepository trackRepository;
+    private final UserSkillMasteryRepository masteryRepository;
 
     @Transactional(readOnly = true) //improves performance cause persistanceContext has lower load
     public RoadmapStructureResponseDTO getRoadmapStructure(String trackName) {
@@ -51,9 +52,12 @@ public class RoadmapPageService {
             if (!stepsByCategoryId.containsKey(catId)) {
                 stepsByCategoryId.put(catId, new ArrayList<>());
             }
+            Skill linkedSkill = step.getSkill();
             stepsByCategoryId.get(catId).add(new StepDTO(
                     step.getId(),
                     step.getTitle(),
+                    linkedSkill != null ? linkedSkill.getId() : null,
+                    linkedSkill != null ? linkedSkill.getSlug() : null,
                     stepTopics
             ));
         }
@@ -74,9 +78,7 @@ public class RoadmapPageService {
     @Transactional(readOnly = true)
     public UserProgressResponseDTO getUserProgress(UUID userId, String trackName) {
         Track track = resolveSkill(trackName);
-        return new UserProgressResponseDTO(
-                userProgressRepository.findCompletedTopicKeysByUserIdAndTrackId(userId, track.getId())
-        );
+        return buildProgressResponse(userId, track.getId());
     }
 
     @Transactional
@@ -99,9 +101,21 @@ public class RoadmapPageService {
             userProgressRepository.deleteByUserIdAndTopicKey(user.getId(), topicKey);
         }
 
-        return new UserProgressResponseDTO(
-                userProgressRepository.findCompletedTopicKeysByUserIdAndTrackId(user.getId(), track.getId())
-        );
+        return buildProgressResponse(user.getId(), track.getId());
+    }
+
+    private UserProgressResponseDTO buildProgressResponse(UUID userId, UUID trackId) {
+        List<String> completed = userProgressRepository.findCompletedTopicKeysByUserIdAndTrackId(userId, trackId);
+        Map<UUID, String> skillStatuses = new LinkedHashMap<>();
+        for (UserSkillMastery mastery : masteryRepository.findByUserIdAndTrackId(userId, trackId)) {
+            if (mastery.getSkill() != null) {
+                skillStatuses.put(
+                        mastery.getSkill().getId(),
+                        mastery.getStatus() != null ? mastery.getStatus() : "LOCKED"
+                );
+            }
+        }
+        return new UserProgressResponseDTO(completed, skillStatuses);
     }
 
     @Transactional(readOnly = true)

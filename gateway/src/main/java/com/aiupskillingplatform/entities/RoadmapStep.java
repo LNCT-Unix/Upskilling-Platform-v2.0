@@ -28,6 +28,10 @@ public class RoadmapStep {
     @Column(name = "\"order\"", nullable = false)
     private Integer order;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "skill_id")
+    private Skill skill;
+
     @OneToMany(mappedBy = "step", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
     @OrderBy("order ASC")
     private List<RoadmapTopic> topics = new ArrayList<>();

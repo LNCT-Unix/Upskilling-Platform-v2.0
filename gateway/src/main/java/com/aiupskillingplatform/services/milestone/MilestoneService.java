@@ -240,7 +240,7 @@ public class MilestoneService {
                     });
 
             double pct = ((double) score / totalQuestions) * 100.0;
-            mastery.setStatus("UNLOCKED");
+            mastery.setStatus("MASTERED");
             if (mastery.getMasteryScore() == null || pct > mastery.getMasteryScore()) {
                 mastery.setMasteryScore(pct);
             }

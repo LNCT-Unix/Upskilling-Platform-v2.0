@@ -11,6 +11,7 @@ export function useRoadmapData(track) {
 
   const [categories, setCategories] = useState([]);
   const [completed, setCompleted] = useState([]);
+  const [skillStatuses, setSkillStatuses] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [resources, setResources] = useState({});
@@ -73,6 +74,11 @@ export function useRoadmapData(track) {
             ? progressData.completed
             : [];
           setCompleted(completedTopics);
+          setSkillStatuses(
+            progressData.skillStatuses && typeof progressData.skillStatuses === "object"
+              ? progressData.skillStatuses
+              : {}
+          );
           localStorage.setItem(storageKey, JSON.stringify(completedTopics));
         } else {
           try {
@@ -136,6 +142,9 @@ export function useRoadmapData(track) {
           setCompleted(data.completed);
           localStorage.setItem(storageKey, JSON.stringify(data.completed));
         }
+        if (data && data.skillStatuses && typeof data.skillStatuses === "object") {
+          setSkillStatuses(data.skillStatuses);
+        }
       } catch (saveError) {
         console.error("Failed to update progress on backend:", saveError);
         setCompleted(completed);
@@ -197,6 +206,7 @@ export function useRoadmapData(track) {
   return {
     categories,
     completed,
+    skillStatuses,
     error,
     loadResources,
     loading,

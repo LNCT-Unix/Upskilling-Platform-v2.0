@@ -29,6 +29,7 @@ public class SkillGraphService {
     private final TrackRepository trackRepository;
     private final UserRepository userRepository;
     private final UserSkillMasteryRepository masteryRepository;
+    private final RoadmapStepRepository roadmapStepRepository;
 
     // Static graph for public endpoint
     public SkillGraphResponseDTO getSkillGraph(UUID trackId) {
@@ -36,27 +37,7 @@ public class SkillGraphService {
         validateTrack(trackId);
 
         List<Skill> skills = getTopologicalOrder(trackId);
-
-        List<SkillGraphNodeDTO> nodes = new ArrayList<>();
-
-        for (Skill skill : skills) {
-
-            String categoryName =
-                    skill.getCategory() != null
-                    ? skill.getCategory().getName()
-                    : null;
-
-            nodes.add(new SkillGraphNodeDTO(
-                    skill.getId(),
-                    skill.getName(),
-                    skill.getSlug(),
-                    skill.getDifficultyLevel(),
-                    skill.getSortOrder(),
-                    categoryName,
-                    null,
-                    null
-            ));
-        }
+        List<SkillGraphNodeDTO> nodes = buildNodeDTOs(skills, null);
 
         return new SkillGraphResponseDTO(
                 trackId,
@@ -111,26 +92,45 @@ public class SkillGraphService {
             );
         }
 
-        List<SkillGraphNodeDTO> nodes = new ArrayList<>();
+        List<SkillGraphNodeDTO> nodes = buildNodeDTOs(skills, masteryMap);
+
+        return new SkillGraphResponseDTO(
+                trackId,
+                nodes,
+                getEdges(trackId)
+        );
+    }
+
+    private List<SkillGraphNodeDTO> buildNodeDTOs(
+            List<Skill> skills,
+            Map<UUID, UserSkillMastery> masteryMap
+    ) {
+        Map<UUID, RoadmapStep> stepBySkillId = loadRoadmapStepsBySkillId(skills);
+        List<SkillGraphNodeDTO> nodes = new ArrayList<>(skills.size());
 
         for (Skill skill : skills) {
-
             String categoryName =
                     skill.getCategory() != null
-                    ? skill.getCategory().getName()
+                            ? skill.getCategory().getName()
+                            : null;
+
+            String status = null;
+            Double masteryScore = null;
+            if (masteryMap != null) {
+                UserSkillMastery mastery = masteryMap.get(skill.getId());
+                status = mastery != null && mastery.getStatus() != null
+                        ? mastery.getStatus()
+                        : "LOCKED";
+                masteryScore = mastery != null
+                        ? mastery.getMasteryScore()
+                        : 0.0;
+            }
+
+            RoadmapStep linkedStep = stepBySkillId.get(skill.getId());
+            Integer roadmapCategoryId = linkedStep != null && linkedStep.getCategory() != null
+                    ? linkedStep.getCategory().getId()
                     : null;
-
-            UserSkillMastery mastery =
-                    masteryMap.get(skill.getId());
-
-            String status = mastery != null
-                    && mastery.getStatus() != null
-                    ? mastery.getStatus()
-                    : "LOCKED";
-
-            Double masteryScore = mastery != null
-                    ? mastery.getMasteryScore()
-                    : 0.0;
+            Integer roadmapStepId = linkedStep != null ? linkedStep.getId() : null;
 
             nodes.add(new SkillGraphNodeDTO(
                     skill.getId(),
@@ -140,15 +140,27 @@ public class SkillGraphService {
                     skill.getSortOrder(),
                     categoryName,
                     status,
-                    masteryScore
+                    masteryScore,
+                    roadmapCategoryId,
+                    roadmapStepId
             ));
         }
 
-        return new SkillGraphResponseDTO(
-                trackId,
-                nodes,
-                getEdges(trackId)
-        );
+        return nodes;
+    }
+
+    private Map<UUID, RoadmapStep> loadRoadmapStepsBySkillId(List<Skill> skills) {
+        if (skills.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<UUID> skillIds = skills.stream().map(Skill::getId).toList();
+        Map<UUID, RoadmapStep> bySkillId = new HashMap<>();
+        for (RoadmapStep step : roadmapStepRepository.findBySkillIdInWithCategory(skillIds)) {
+            if (step.getSkill() != null) {
+                bySkillId.putIfAbsent(step.getSkill().getId(), step);
+            }
+        }
+        return bySkillId;
     }
 
     // Fetch active dependency edges

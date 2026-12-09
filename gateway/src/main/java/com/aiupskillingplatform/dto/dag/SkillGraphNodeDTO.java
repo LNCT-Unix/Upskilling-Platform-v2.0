@@ -11,5 +11,7 @@ public record SkillGraphNodeDTO(
         Integer sortOrder,
         String categoryName,
         String status,
-        Double masteryScore
+        Double masteryScore,
+        Integer roadmapCategoryId,
+        Integer roadmapStepId
 ) {}
