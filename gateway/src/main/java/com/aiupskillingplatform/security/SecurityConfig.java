@@ -30,175 +30,146 @@ import java.util.List;
 @Configuration
 public class SecurityConfig {
 
-    private final JwtAuthenticationFilter jwtAuthenticationFilter;
-    private final GitHubOAuth2UserService githubOAuth2UserService;
-    private final GitHubOAuth2SuccessHandler githubOAuth2SuccessHandler;
+        private final JwtAuthenticationFilter jwtAuthenticationFilter;
+        private final GitHubOAuth2UserService githubOAuth2UserService;
+        private final GitHubOAuth2SuccessHandler githubOAuth2SuccessHandler;
 
-    public SecurityConfig(
-            JwtAuthenticationFilter jwtAuthenticationFilter,
-            GitHubOAuth2UserService githubOAuth2UserService,
-            GitHubOAuth2SuccessHandler githubOAuth2SuccessHandler
-    ) {
-        this.jwtAuthenticationFilter = jwtAuthenticationFilter;
-        this.githubOAuth2UserService = githubOAuth2UserService;
-        this.githubOAuth2SuccessHandler = githubOAuth2SuccessHandler;
-    }
+        public SecurityConfig(
+                        JwtAuthenticationFilter jwtAuthenticationFilter,
+                        GitHubOAuth2UserService githubOAuth2UserService,
+                        GitHubOAuth2SuccessHandler githubOAuth2SuccessHandler) {
+                this.jwtAuthenticationFilter = jwtAuthenticationFilter;
+                this.githubOAuth2UserService = githubOAuth2UserService;
+                this.githubOAuth2SuccessHandler = githubOAuth2SuccessHandler;
+        }
 
-    // Password Encoding
-    @Bean
-    public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder(12);
-    }
+        // Password Encoding
+        @Bean
+        public PasswordEncoder passwordEncoder() {
+                return new BCryptPasswordEncoder(12);
+        }
 
-    // CORS Configuration
-    @Bean
-    public CorsConfigurationSource corsConfigurationSource(
-            @Value("${cors.allowed-origin-patterns:http://localhost:*,http://127.0.0.1:*,https://localhost:*,https://127.0.0.1:*,https://*.trycloudflare.com,https://*.ngrok-free.app,https://*.ngrok.app,https://*.ngrok.io,https://*.loca.lt}")
-            String[] allowedOriginPatterns
-    ) {
+        // CORS Configuration
+        @Bean
+        public CorsConfigurationSource corsConfigurationSource(
+                        @Value("${cors.allowed-origin-patterns:http://localhost:*,http://127.0.0.1:*,https://localhost:*,https://127.0.0.1:*,https://*.trycloudflare.com,https://*.ngrok-free.app,https://*.ngrok.app,https://*.ngrok.io,https://*.loca.lt}") String[] allowedOriginPatterns) {
 
-        CorsConfiguration configuration = new CorsConfiguration();
+                CorsConfiguration configuration = new CorsConfiguration();
 
-        // Allowed frontend origins
-        configuration.setAllowedOriginPatterns(
-                Arrays.asList(allowedOriginPatterns)
-        );
+                // Allowed frontend origins
+                configuration.setAllowedOriginPatterns(
+                                Arrays.asList(allowedOriginPatterns));
 
-        // Allowed HTTP methods
-        configuration.setAllowedMethods(List.of(
-                "GET",
-                "POST",
-                "PUT",
-                "PATCH",
-                "DELETE",
-                "OPTIONS"
-        ));
+                // Allowed HTTP methods
+                configuration.setAllowedMethods(List.of(
+                                "GET",
+                                "POST",
+                                "PUT",
+                                "PATCH",
+                                "DELETE",
+                                "OPTIONS"));
 
-        // Allowed request headers
-        configuration.setAllowedHeaders(List.of("*"));
+                // Allowed request headers
+                configuration.setAllowedHeaders(List.of("*"));
 
-        // Headers accessible to frontend
-        configuration.setExposedHeaders(List.of(
-                "Authorization"
-        ));
+                // Headers accessible to frontend
+                configuration.setExposedHeaders(List.of(
+                                "Authorization"));
 
-        // Support cookies and credentials
-        configuration.setAllowCredentials(true);
+                // Support cookies and credentials
+                configuration.setAllowCredentials(true);
 
-        // Cache preflight response for 1 hour
-        configuration.setMaxAge(3600L);
+                // Cache preflight response for 1 hour
+                configuration.setMaxAge(3600L);
 
-        UrlBasedCorsConfigurationSource source =
-                new UrlBasedCorsConfigurationSource();
+                UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
 
-        source.registerCorsConfiguration("/**", configuration);
+                source.registerCorsConfiguration("/**", configuration);
 
-        return source;
-    }
+                return source;
+        }
 
-    // Spring Security Filter Chain
-    @Bean
-    public SecurityFilterChain securityFilterChain(
-            HttpSecurity http,
-            CorsConfigurationSource corsConfigurationSource
-    ) throws Exception {
+        // Spring Security Filter Chain
+        @Bean
+        public SecurityFilterChain securityFilterChain(
+                        HttpSecurity http,
+                        CorsConfigurationSource corsConfigurationSource) throws Exception {
 
-        http
+                http
 
-                .csrf(csrf -> csrf.disable())
+                                .csrf(csrf -> csrf.disable())
 
-                .cors(cors ->
-                        cors.configurationSource(corsConfigurationSource)
-                )
+                                .cors(cors -> cors.configurationSource(corsConfigurationSource))
 
-                .sessionManagement(session ->
-                        session.sessionCreationPolicy(
-                                SessionCreationPolicy.IF_REQUIRED
-                        )
-                )
+                                .sessionManagement(session -> session.sessionCreationPolicy(
+                                                SessionCreationPolicy.IF_REQUIRED))
 
-                .securityContext(context ->
-                        context.securityContextRepository(
-                                new NullSecurityContextRepository()
-                        )
-                )
+                                .securityContext(context -> context.securityContextRepository(
+                                                new NullSecurityContextRepository()))
 
-                .exceptionHandling(exception -> exception
+                                .exceptionHandling(exception -> exception
 
-                        .authenticationEntryPoint(
-                                new HttpStatusEntryPoint(
-                                        HttpStatus.UNAUTHORIZED
-                                )
-                        )
+                                                .authenticationEntryPoint(
+                                                                new HttpStatusEntryPoint(
+                                                                                HttpStatus.UNAUTHORIZED))
 
-                        .accessDeniedHandler((request, response, ex) ->
-                                response.sendError(
-                                        HttpStatus.FORBIDDEN.value()
-                                )
-                        )
-                )
+                                                .accessDeniedHandler((request, response, ex) -> response.sendError(
+                                                                HttpStatus.FORBIDDEN.value())))
 
-                .authorizeHttpRequests(auth -> auth
+                                .authorizeHttpRequests(auth -> auth
 
-                        .dispatcherTypeMatchers(
-                                DispatcherType.ERROR
-                        ).permitAll()
+                                                .dispatcherTypeMatchers(
+                                                                DispatcherType.ERROR)
+                                                .permitAll()
 
-                        .requestMatchers(
-                                HttpMethod.OPTIONS,
-                                "/**"
-                        ).permitAll()
+                                                .requestMatchers(
+                                                                HttpMethod.OPTIONS,
+                                                                "/**")
+                                                .permitAll()
 
-                        .requestMatchers(
-                                "/",
-                                "/api/auth/register",
-                                "/api/auth/login",
-                                "/oauth2/**",
-                                "/login/oauth2/**",
-                                "/track/**",
-                                "/api/tracks/*/graph",
-                                "/api/roadmaps/**",
-                                "/api/health",
-                                "/api/auth/oauth2/exchange"
-                        ).permitAll()
+                                                .requestMatchers(
+                                                                "/",
+                                                                "/api/auth/register",
+                                                                "/api/auth/login",
+                                                                "/api/auth/logout",
+                                                                "/oauth2/**",
+                                                                "/login/oauth2/**",
+                                                                "/track/**",
+                                                                "/api/tracks/*/graph",
+                                                                "/api/roadmaps/**",
+                                                                "/api/health",
+                                                                "/api/auth/oauth2/exchange")
+                                                .permitAll()
 
-                        .requestMatchers(
-                                "/api/admin/**"
-                        ).hasRole("ADMIN")
+                                                .requestMatchers(
+                                                                "/api/admin/**")
+                                                .hasRole("ADMIN")
 
-                        .anyRequest().authenticated()
-                )
+                                                .anyRequest().authenticated())
 
-                .oauth2Login(oauth2 -> oauth2
+                                .oauth2Login(oauth2 -> oauth2
 
-                        .userInfoEndpoint(userInfo ->
-                                userInfo.userService(
-                                        githubOAuth2UserService
-                                )
-                        )
+                                                .userInfoEndpoint(userInfo -> userInfo.userService(
+                                                                githubOAuth2UserService))
 
-                        .successHandler(
-                                githubOAuth2SuccessHandler
-                        )
-                )
+                                                .successHandler(
+                                                                githubOAuth2SuccessHandler))
 
-                .addFilterBefore(
-                        jwtAuthenticationFilter,
-                        UsernamePasswordAuthenticationFilter.class
-                );
+                                .addFilterBefore(
+                                                jwtAuthenticationFilter,
+                                                UsernamePasswordAuthenticationFilter.class);
 
-        return http.build();
-    }
+                return http.build();
+        }
 
-    @Bean
-    public FilterRegistrationBean<JwtAuthenticationFilter>
-    jwtFilterRegistration() {
+        @Bean
+        public FilterRegistrationBean<JwtAuthenticationFilter> jwtFilterRegistration() {
 
-        FilterRegistrationBean<JwtAuthenticationFilter> registration =
-                new FilterRegistrationBean<>(jwtAuthenticationFilter);
+                FilterRegistrationBean<JwtAuthenticationFilter> registration = new FilterRegistrationBean<>(
+                                jwtAuthenticationFilter);
 
-        registration.setEnabled(false);
+                registration.setEnabled(false);
 
-        return registration;
-    }
+                return registration;
+        }
 }

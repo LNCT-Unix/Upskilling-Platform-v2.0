@@ -1,4 +1,3 @@
-
 package com.aiupskillingplatform.controllers.auth;
 
 import com.aiupskillingplatform.dto.auth.AuthResponse;
@@ -13,8 +12,11 @@ import com.aiupskillingplatform.services.auth.JwtService;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import org.springframework.web.server.ResponseStatusException;
@@ -25,6 +27,8 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
+
+    private static final String ACCESS_COOKIE = "access_token";
 
     private final AuthService authService;
     private final JwtService jwtService;
@@ -40,6 +44,27 @@ public class AuthController {
         this.userRepository = userRepository;
     }
 
+    // maxAgeSeconds: -1 = session cookie, 0 = delete cookie
+    private ResponseCookie buildAccessCookie(String token, long maxAgeSeconds) {
+        return ResponseCookie.from(ACCESS_COOKIE, token)
+                .httpOnly(true)
+                .secure(false)      // set to true in production (HTTPS)
+                .path("/")
+                .sameSite("Lax")
+                .maxAge(maxAgeSeconds)
+                .build();
+    }
+
+    private UserResponse toUserResponse(User user) {
+        return new UserResponse(
+                user.getId(),
+                user.getEmail(),
+                user.getFullName(),
+                user.getUsername(),
+                user.getRole()
+        );
+    }
+
     @PostMapping("/register")
     public ResponseEntity<UserResponse> register(
             @Valid @RequestBody RegisterRequest request
@@ -52,16 +77,21 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<AuthResponse> login(
+    public ResponseEntity<UserResponse> login(
             @Valid @RequestBody LoginRequest request
     ) {
         AuthResponse response = authService.login(request);
 
-        return ResponseEntity.ok(response);
+        // adjust accessor names to match your AuthResponse (see note below)
+        ResponseCookie cookie = buildAccessCookie(response.accessToken(), -1);
+
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, cookie.toString())
+                .body(response.user());
     }
 
     @PostMapping("/oauth2/exchange")
-    public ResponseEntity<AuthResponse> exchangeGitHubCode(
+    public ResponseEntity<UserResponse> exchangeGitHubCode(
             @RequestBody Map<String, String> request,
             HttpSession session
     ) {
@@ -117,20 +147,36 @@ public class AuthController {
                         "User account not found"
                 ));
 
-        UserResponse userResponse = new UserResponse(
-                user.getId(),
-                user.getEmail(),
-                user.getFullName(),
-                user.getUsername(),
-                user.getRole()
-        );
+        ResponseCookie cookie = buildAccessCookie(accessToken, -1);
 
-        AuthResponse response = new AuthResponse(
-                accessToken,
-                "Bearer",
-                userResponse
-        );
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, cookie.toString())
+                .body(toUserResponse(user));
+    }
 
-        return ResponseEntity.ok(response);
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout() {
+        return ResponseEntity.noContent()
+                .header(HttpHeaders.SET_COOKIE, buildAccessCookie("", 0).toString())
+                .build();
+    }
+
+    @GetMapping("/me")
+    public ResponseEntity<UserResponse> me(Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED,
+                    "Not authenticated"
+            );
+        }
+
+        // your filter's principal name is the email (same as jwtService.extractUsername)
+        User user = userRepository.findByEmail(authentication.getName())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.UNAUTHORIZED,
+                        "User account not found"
+                ));
+
+        return ResponseEntity.ok(toUserResponse(user));
     }
 }
