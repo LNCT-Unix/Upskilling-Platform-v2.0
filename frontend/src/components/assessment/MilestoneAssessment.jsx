@@ -4,7 +4,7 @@ import { API_BASE_URL } from "../../api/config";
 import { getAuthToken, clearAuthSession } from "../../api/auth";
 import logo from "../../assets/octobyte-logo.jpeg";
 
-function toSkillSlug(title) {
+function toSkillSlug(title) { 
   return (title || "")
     .toLowerCase()
     .replace(/\band\b/g, "")
