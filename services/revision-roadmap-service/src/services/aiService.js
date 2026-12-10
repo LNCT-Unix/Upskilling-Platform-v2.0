@@ -57,7 +57,19 @@ async function callGeminiJson(prompt, schema, userId, label) {
     });
     console.log(`[AI] Gemini (${MODEL_NAME}) ${label} responded in ${Date.now() - aiStart}ms for userId=${userId}`);
   } catch (err) {
-    throw createAiError(`AI ${label} generation failed or timed out`);
+    console.error("[AI ERROR] Gemini request failed:", {
+      message: err.message,
+      name: err.name,
+      status: err.status,
+      code: err.code,
+      durationMs: Date.now() - aiStart,
+      model: MODEL_NAME,
+      userId
+    });
+
+    throw createAiError(
+        `AI ${label} generation failed: ${err.message}`
+    );
   }
 
   try {
