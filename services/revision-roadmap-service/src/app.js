@@ -2,7 +2,7 @@ const express = require("express");
 const cors = require("cors");
 require("dotenv").config();
 const verifyInternalAuth = require("./middlewares/verifyInternalAuth.js");
-const githubRoutes = require("./webhooks/github.routes.js");
+
 
 const app = express();
 
