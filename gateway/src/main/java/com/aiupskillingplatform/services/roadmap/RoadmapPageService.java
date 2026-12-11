@@ -22,6 +22,7 @@ public class RoadmapPageService {
     private final RoadmapUserProgressRepository userProgressRepository;
     private final TrackRepository trackRepository;
     private final UserSkillMasteryRepository masteryRepository;
+    private final CodingQuestionRepository codingQuestionRepository;
 
     @Transactional(readOnly = true) //improves performance cause persistanceContext has lower load
     public RoadmapStructureResponseDTO getRoadmapStructure(String trackName) {
@@ -139,6 +140,38 @@ public class RoadmapPageService {
             dtos.add(new TopicResourceResponseDTO(res.getTitle(), res.getUrl()));
         }
         return dtos;
+    }
+
+    @Transactional(readOnly = true)
+    public List<TopicQuestionResponseDTO> getTopicQuestions(String trackName) {
+        List<RoadmapTopic> topics;
+        if (trackName != null && !trackName.isBlank()) {
+            Track track = resolveSkill(trackName);
+            topics = topicRepository.findByTrackIdOrderByOrderAsc(track.getId());
+        } else {
+            topics = topicRepository.findAllByOrderByOrderAsc();
+        }
+
+        if (topics.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        List<String> topicIds = topics.stream().map(RoadmapTopic::getId).toList();
+        List<TopicQuestionResponseDTO> allMatches = codingQuestionRepository.findTopicQuestionsByTopicIdIn(topicIds);
+
+        Map<String, TopicQuestionResponseDTO> firstByTopic = new HashMap<>();
+        for (TopicQuestionResponseDTO dto : allMatches) {
+            firstByTopic.putIfAbsent(dto.topicId(), dto);
+        }
+
+        List<TopicQuestionResponseDTO> result = new ArrayList<>(firstByTopic.size());
+        for (RoadmapTopic topic : topics) {
+            TopicQuestionResponseDTO dto = firstByTopic.get(topic.getId());
+            if (dto != null) {
+                result.add(dto);
+            }
+        }
+        return result;
     }
 
     private Track resolveSkill(String trackName) {

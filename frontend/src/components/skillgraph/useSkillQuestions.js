@@ -7,14 +7,13 @@ const EMPTY_RESULT = { skillId: null, loading: false, error: null };
 
 // Asks the backend for a skill's questions and shapes each one for the assessment page.
 async function fetchQuestionsBySkill(skill) {
-  const token = getAuthToken();
   const response = await fetch(
     `${API_BASE_URL}/skills/${encodeURIComponent(skill.id)}/questions`,
     {
       method: "GET",
+      credentials: "include",
       headers: {
         "Content-Type": "application/json",
-        ...(token && { Authorization: `Bearer ${token}` }),
       },
       cache: "no-store",
     }

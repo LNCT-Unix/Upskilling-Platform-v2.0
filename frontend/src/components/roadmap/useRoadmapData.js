@@ -49,10 +49,8 @@ export function useRoadmapData(track) {
   const [resourceError, setResourceError] = useState("");
 
   const getAuthHeaders = useCallback(() => {
-    const token = getAuthToken();
     return {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
     };
   }, []);
 
@@ -103,29 +101,23 @@ export function useRoadmapData(track) {
 
   useEffect(() => {
     async function loadRoadmap() {
-      const token = getAuthToken();
-      if (!token) {
-        clearAuthSession();
-        navigate("/login");
-        return;
-      }
-
       try {
         setLoading(true);
         setError("");
 
         const headers = {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
         };
         const trackQuery = `track=${encodeURIComponent(track)}`;
         const [roadmapRes, progressRes, revisionList] = await Promise.all([
           fetch(`${API_BASE_URL}/roadmap?${trackQuery}`, {
             method: "GET",
+            credentials: "include",
             headers,
           }),
           fetch(`${API_BASE_URL}/roadmap/progress?${trackQuery}`, {
             method: "GET",
+            credentials: "include",
             headers,
           }),
           // Optional: if the revision service is down the roadmap must still load

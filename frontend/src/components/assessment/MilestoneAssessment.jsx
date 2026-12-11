@@ -85,18 +85,11 @@ export default function MilestoneAssessment() {
   const inFlightRef = useRef(false);
 
   const apiFetch = useCallback(async (path, options = {}) => {
-    const token = getAuthToken();
-    if (!token) {
-      clearAuthSession();
-      navigate("/login");
-      return null;
-    }
-
     const res = await fetch(`${API_BASE_URL}${path}`, {
       ...options,
+      credentials: "include",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
         ...options.headers,
       },
     });
