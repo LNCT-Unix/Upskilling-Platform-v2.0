@@ -69,15 +69,16 @@ function OAuthCallback() {
           );
         }
 
-        // 4. Validate response
-        if (!data.accessToken || !data.user) {
+        // 4. Validate response (JWT is in HttpOnly cookie, body is UserResponse)
+        const user = data.user ?? data;
+        if (!user || !user.id) {
           throw new Error(
             "Invalid authentication response from server."
           );
         }
 
         // 5. Update authentication state
-        setAuthSession(data.accessToken, data.user);
+        setAuthSession(null, user);
 
         // 6. Remove code from browser URL
         window.history.replaceState(
