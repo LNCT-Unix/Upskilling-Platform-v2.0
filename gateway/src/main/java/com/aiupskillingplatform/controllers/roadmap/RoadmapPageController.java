@@ -59,6 +59,13 @@ public class RoadmapPageController {
         return ResponseEntity.ok(roadmapPageService.getTopicResources(topicKey, type, track));
     }
 
+    // 5. Get 1 coding question from each topic for the roadmap page
+    @GetMapping("/questions")
+    public ResponseEntity<List<TopicQuestionResponseDTO>> getTopicQuestions(
+            @RequestParam(required = false) String track) {
+        return ResponseEntity.ok(roadmapPageService.getTopicQuestions(track));
+    }
+
     private User getCurrentUser(Authentication auth) {
         if (auth == null || !auth.isAuthenticated() || auth instanceof AnonymousAuthenticationToken) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not authenticated");
