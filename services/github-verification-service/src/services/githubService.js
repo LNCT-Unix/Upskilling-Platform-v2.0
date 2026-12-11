@@ -1,5 +1,5 @@
 import { Octokit } from "@octokit/rest";
-import{parseGithubUrl} from "../utils/parseGithubUrl.js";
+
 const IGNORED_PATH_PATTERNS = [
   /^node_modules\//,
   /\/node_modules\//,
@@ -51,37 +51,24 @@ function capFilesForLlm(files) {
   return selected;
 }
 
-/**
- * Used when triggered by a GitHub `push` webhook.
- */
-export async function fetchCommitDiff({ owner, repo, beforeSha, afterSha, token }) {
+export async function fetchPublicRepoForVerification({ owner, repo, token }) {
   const octokit = createOctokit(token);
 
-  const { data } = await octokit.rest.repos.compareCommitsWithBasehead({
+  
+
+    const { data: repoData } = await octokit.rest.repos.get({ owner, repo });
+    const branch = repoData.default_branch;
+  
+
+  // 2. Get latest commit SHA for VerificationSession
+  const { data: branchData } = await octokit.rest.repos.getBranch({
     owner,
     repo,
-    basehead: `${beforeSha}...${afterSha}`
+    branch
   });
+  const commitSha = branchData.commit.sha;
 
-  const relevant = (data.files || []).filter(
-    (f) => f.status !== "removed" && isRelevantFile(f.filename) && f.patch
-  );
-
-  return capFilesForLlm(
-    relevant.map((f) => ({
-      filename: f.filename,
-      status: f.status,
-      patch: f.patch
-    }))
-  );
-}
-
-/**
- * Used when triggered manually (without a push diff) to inspect repo files.
- */
-export async function fetchRepoSnapshot({ owner, repo, branch = "main", token }) {
-  const octokit = createOctokit(token);
-
+  // 3. List repo files & keep up to MAX_FILES relevant code files
   const { data: treeData } = await octokit.rest.git.getTree({
     owner,
     repo,
@@ -94,6 +81,7 @@ export async function fetchRepoSnapshot({ owner, repo, branch = "main", token })
     .slice(0, MAX_FILES)
     .map((item) => item.path);
 
+  // 4. Fetch & decode file contents, then cap total characters for the LLM
   const fetched = await Promise.all(
     candidatePaths.map(async (filePath) => {
       const { data } = await octokit.rest.repos.getContent({
@@ -115,10 +103,12 @@ export async function fetchRepoSnapshot({ owner, repo, branch = "main", token })
     })
   );
 
-  return capFilesForLlm(fetched.filter(Boolean));
-}
+  const files = capFilesForLlm(fetched.filter(Boolean));
 
-export async function fetchPublicRepoForVerification({ repoUrl, branch, token }) {
-  // anni bhai yaha likhna isake andar se repo fetch krva lena
-  throw new Error("fetchPublicRepoForVerification not implemented yet");
+  return {
+    repositoryFullName: `${owner}/${repo}`,
+    branch,
+    commitSha,
+    files
+  };
 }

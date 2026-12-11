@@ -1,14 +1,21 @@
 import VerificationSession from "../models/VerificationSession.js";
 import { fetchPublicRepoForVerification } from "../services/githubService.js";
 import { verifyRepoAndGenerateQuestions, evaluateAnswers } from "../services/aiService.js";
-
+import { parseGithubUrl } from "../utils/parseGithubUrl.js";
 /**
  * Starts a verification session: fetches the public repo, verifies task completion,
  * generates 3 questions via LLM, stores the session, and returns sanitized questions.
  */
 export async function startVerification(req, res) {
   try {
-    const { userId, repoUrl, branch, topicOrMilestone } = req.body || {};
+    const { userId, repoUrl,topicOrMilestone } = req.body || {};
+
+    if (!userId || typeof userId !== "string" || !userId.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "userId is required"
+      });
+    }
 
     if (!repoUrl || typeof repoUrl !== "string") {
       return res.status(400).json({
@@ -16,15 +23,15 @@ export async function startVerification(req, res) {
         message: "repoUrl is required"
       });
     }
-
+  const { owner, repo } = parseGithubUrl(repoUrl);
     const {
       repositoryFullName,
       branch: resolvedBranch,
       commitSha,
       files
     } = await fetchPublicRepoForVerification({
-      repoUrl,
-      branch,
+      owner,
+      repo,
       token: process.env.GITHUB_TOKEN
     });
 
@@ -45,7 +52,7 @@ export async function startVerification(req, res) {
     const status = passedCodeCheck ? "PENDING_QUIZ" : "CODE_REJECTED";
 
     const session = await VerificationSession.create({
-      userId: userId || null,
+      userId: userId.trim(),
       repositoryFullName,
       branch: resolvedBranch || "main",
       commitSha,
@@ -88,13 +95,27 @@ export async function startVerification(req, res) {
 export async function submitAnswers(req, res) {
   try {
     const { sessionId } = req.params;
-    const { userAnswers } = req.body || {};
+    const { userId, userAnswers } = req.body || {};
+
+    if (!userId || typeof userId !== "string" || !userId.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "userId is required"
+      });
+    }
 
     const session = await VerificationSession.findById(sessionId);
     if (!session) {
       return res.status(404).json({
         success: false,
         message: "Verification session not found"
+      });
+    }
+
+    if (session.userId !== userId.trim()) {
+      return res.status(403).json({
+        success: false,
+        message: "Session does not belong to this user"
       });
     }
 

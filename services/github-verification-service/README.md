@@ -49,7 +49,7 @@ Spring Boot Backend
 ### Remaining Work (To Be Implemented)
 1. **`src/services/githubService.js`** — Add a wrapper `fetchPublicRepoForVerification({ repoUrl, branch, token })` that uses `parseGithubUrl`, resolves `default_branch` (`octokit.rest.repos.get`), fetches `commitSha` (`octokit.rest.repos.getBranch`), and calls `fetchRepoSnapshot`.
 2. **`src/services/aiService.js`** — Implement Gemini calls with Structured Outputs (`responseMimeType: "application/json"` + `responseJsonSchema`):
-   - `generateVerificationQuestions({ files, topicOrMilestone, repositoryFullName })`
+   - `verifyRepoAndGenerateQuestions({ files, topicOrMilestone, repositoryFullName })`
    - `evaluateAnswers({ questions, userAnswers })`
 3. **`src/controllers/verificationController.js`** — Implement `startVerification` and `submitAnswers`.
 4. **`src/routes/verificationRoutes.js`** — Define `POST /start` and `POST /:sessionId/submit`.
@@ -98,6 +98,7 @@ Content-Type: application/json
   "topicOrMilestone": "Spring Boot REST API"
 }
 ```
+- `userId` and `repoUrl` are **required**.
 - `branch` is optional (defaults to the repository's `default_branch`).
 
 **Response (`201 Created` or `200 OK`):**
@@ -149,6 +150,7 @@ If the LLM determines the repository does not contain valid/relevant code (`pass
 **Request Body:**
 ```json
 {
+  "userId": "user-123",
   "userAnswers": [
     "201",
     "To prevent timing attacks when comparing secret tokens.",
@@ -156,6 +158,7 @@ If the LLM determines the repository does not contain valid/relevant code (`pass
   ]
 }
 ```
+- `userId` is **required** and must match the `userId` that started the session (`403` otherwise).
 
 **Response (`200 OK`):**
 ```json
