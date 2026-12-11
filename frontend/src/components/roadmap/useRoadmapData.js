@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { API_BASE_URL } from "../../api/config";
-import { clearAuthSession, getAuthToken } from "../../api/auth";
+import { clearAuthSession, getAuthToken, isAuthenticated } from "../../api/auth";
 
 const STORAGE_KEY = "roadmapCompletedTopics";
 // Remembers which "do you want a revised roadmap?" prompts the learner closed
@@ -23,6 +23,7 @@ async function fetchRevisionList(headers) {
   const response = await fetch(`${API_BASE_URL}/revision-roadmaps/me`, {
     method: "GET",
     headers,
+    credentials: "include",
   });
   if (!response.ok) return null;
 
@@ -57,7 +58,7 @@ export function useRoadmapData(track) {
   // Silent re-fetch of the revised roadmaps (never shows an error, never clears
   // the list when the call fails). Used when the learner comes back to the tab.
   const refreshRevisions = useCallback(async () => {
-    if (!getAuthToken()) return;
+    if (!isAuthenticated()) return;
     try {
       const list = await fetchRevisionList(getAuthHeaders());
       if (list) setRevisions(list);
@@ -74,11 +75,12 @@ export function useRoadmapData(track) {
   // attempted and 400 when it was already passed - in both cases there is nothing to recover.
   const recoverRevision = useCallback(
       async (skillId) => {
-        if (!skillId || !getAuthToken()) return;
+        if (!skillId || !isAuthenticated()) return;
         try {
           const response = await fetch(`${API_BASE_URL}/revision-roadmaps/milestone-failed`, {
             method: "POST",
             headers: getAuthHeaders(),
+            credentials: "include",
             body: JSON.stringify({ skillId }),
           });
           if (!response.ok) return;
@@ -221,18 +223,12 @@ export function useRoadmapData(track) {
         localStorage.setItem(storageKey, JSON.stringify(optimisticCompleted));
 
         try {
-          const token = getAuthToken();
-          if (!token) {
-            clearAuthSession();
-            navigate("/login");
-            return;
-          }
-
           const response = await fetch(
               `${API_BASE_URL}/roadmap/progress/${encodeURIComponent(topicKey)}?track=${encodeURIComponent(track)}`,
               {
                 method: "PUT",
                 headers: getAuthHeaders(),
+                credentials: "include",
                 body: JSON.stringify({ done: newDone }),
               }
           );
@@ -273,18 +269,12 @@ export function useRoadmapData(track) {
           setResourceLoading(cacheKey);
           setResourceError("");
 
-          const token = getAuthToken();
-          if (!token) {
-            clearAuthSession();
-            navigate("/login");
-            return;
-          }
-
           const response = await fetch(
               `${API_BASE_URL}/roadmap/topics/${encodeURIComponent(topicKey)}/resources?type=${type}&track=${encodeURIComponent(track)}`,
               {
                 method: "GET",
                 headers: getAuthHeaders(),
+                credentials: "include",
               }
           );
 
@@ -334,18 +324,12 @@ export function useRoadmapData(track) {
         applyLocally(completedValue);
 
         try {
-          const token = getAuthToken();
-          if (!token) {
-            clearAuthSession();
-            navigate("/login");
-            return;
-          }
-
           const response = await fetch(
               `${API_BASE_URL}/revision-roadmaps/${encodeURIComponent(adaptationId)}/checklist`,
               {
                 method: "PATCH",
                 headers: getAuthHeaders(),
+                credentials: "include",
                 body: JSON.stringify({ itemId, completed: completedValue }),
               }
           );
