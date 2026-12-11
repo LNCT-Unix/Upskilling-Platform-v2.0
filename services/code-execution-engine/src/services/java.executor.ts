@@ -1,0 +1,301 @@
+
+import Docker from "dockerode";
+import { PassThrough } from "node:stream";
+import { performance } from "node:perf_hooks";
+
+const docker = new Docker({
+  socketPath: "//./pipe/docker_engine"
+});
+
+const IMAGE = "eclipse-temurin:21-jdk";
+const MAX_OUTPUT = 64 * 1024;
+
+export type ExecutionStatus =
+  | "SUCCESS"
+  | "COMPILATION_ERROR"
+  | "RUNTIME_ERROR"
+  | "TIME_LIMIT_EXCEEDED"
+  | "EXECUTION_ERROR";
+
+export interface ExecutionResult {
+  status: ExecutionStatus;
+  phase: "COMPILE" | "EXECUTE" | "SYSTEM";
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  executionTimeMs: number;
+  outputTruncated: boolean;
+}
+
+async function runCommand(
+  container: Docker.Container,
+  command: string[]
+) {
+  const exec = await container.exec({
+    Cmd: command,
+    AttachStdout: true,
+    AttachStderr: true,
+    AttachStdin: false,
+    Tty: false,
+    WorkingDir: "/tmp",
+    User: "1000:1000"
+  });
+
+  const stream = await exec.start({
+    hijack: true,
+    stdin: false
+  });
+
+  let stdout = "";
+  let stderr = "";
+  let outputTruncated = false;
+
+  function appendLimited(
+    current: string,
+    chunk: Buffer
+  ): string {
+    const remaining =
+      MAX_OUTPUT - Buffer.byteLength(current);
+
+    if (remaining <= 0) {
+      outputTruncated = true;
+      return current;
+    }
+
+    if (chunk.length > remaining) {
+      outputTruncated = true;
+
+      return current +
+        chunk.subarray(0, remaining).toString();
+    }
+
+    return current + chunk.toString();
+  }
+
+  const stdoutStream = new PassThrough();
+  const stderrStream = new PassThrough();
+
+  stdoutStream.on("data", (chunk: Buffer) => {
+    stdout = appendLimited(stdout, chunk);
+  });
+
+  stderrStream.on("data", (chunk: Buffer) => {
+    stderr = appendLimited(stderr, chunk);
+  });
+
+  docker.modem.demuxStream(
+    stream,
+    stdoutStream,
+    stderrStream
+  );
+
+  const stdoutDone = new Promise<void>((resolve) => {
+    stdoutStream.once("end", resolve);
+  });
+
+  const stderrDone = new Promise<void>((resolve) => {
+    stderrStream.once("end", resolve);
+  });
+
+  const streamFinished = new Promise<void>(
+    (resolve, reject) => {
+      stream.once("end", () => {
+        stdoutStream.end();
+        stderrStream.end();
+        resolve();
+      });
+      stream.once("error", reject);
+    }
+  );
+
+  await Promise.all([streamFinished, stdoutDone, stderrDone]);
+
+  let inspection = await exec.inspect();
+  while (inspection.Running) {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    inspection = await exec.inspect();
+  }
+
+  return {
+    stdout,
+    stderr,
+    exitCode: inspection.ExitCode,
+    outputTruncated
+  };
+}
+
+export async function executeJava(
+  sourceCode: string,
+  stdin = ""
+): Promise<ExecutionResult> {
+  const startTime = performance.now();
+
+  let container: Docker.Container | undefined;
+
+  try {
+    container = await docker.createContainer({
+      Image: IMAGE,
+      Cmd: ["sh", "-c", "sleep 3600"],
+      User: "1000:1000",
+      Tty: false,
+
+      HostConfig: {
+        NetworkMode: "none",
+        ReadonlyRootfs: true,
+
+        Memory: 256 * 1024 * 1024,
+        NanoCpus: 1_000_000_000,
+        PidsLimit: 64,
+
+        CapDrop: ["ALL"],
+        SecurityOpt: ["no-new-privileges:true"],
+
+        Tmpfs: {
+          "/tmp":
+            "rw,nosuid,nodev,size=64m,mode=1777"
+        }
+      }
+    });
+
+    await container.start();
+
+    const sourceB64 = Buffer.from(sourceCode, "utf8").toString("base64");
+    const writeSource = await runCommand(container, [
+      "sh",
+      "-c",
+      `printf '%s' '${sourceB64}' | base64 -d > /tmp/Main.java`
+    ]);
+
+    if (writeSource.exitCode !== 0) {
+      return {
+        status: "EXECUTION_ERROR",
+        phase: "SYSTEM",
+        stdout: writeSource.stdout,
+        stderr: writeSource.stderr || "Failed to write source file.",
+        exitCode: writeSource.exitCode,
+        executionTimeMs: Math.round(performance.now() - startTime),
+        outputTruncated: writeSource.outputTruncated
+      };
+    }
+
+    // Step 1: Compile Java source.
+    const compilation = await runCommand(
+      container,
+      [
+        "timeout",
+        "-k",
+        "1s",
+        "10s",
+        "javac",
+        "Main.java"
+      ]
+    );
+
+    if (compilation.exitCode !== 0) {
+      if (compilation.exitCode === null) {
+        return {
+          status: "EXECUTION_ERROR",
+          phase: "SYSTEM",
+          stdout: compilation.stdout,
+          stderr: compilation.stderr || "Compilation exited without an exit code.",
+          exitCode: null,
+          executionTimeMs: Math.round(
+            performance.now() - startTime
+          ),
+          outputTruncated: compilation.outputTruncated
+        };
+      }
+
+      const timedOut =
+        compilation.exitCode === 124 ||
+        compilation.exitCode === 137;
+
+      return {
+        status: timedOut
+          ? "TIME_LIMIT_EXCEEDED"
+          : "COMPILATION_ERROR",
+        phase: "COMPILE",
+        stdout: compilation.stdout,
+        stderr: compilation.stderr,
+        exitCode: compilation.exitCode,
+        executionTimeMs: Math.round(
+          performance.now() - startTime
+        ),
+        outputTruncated: compilation.outputTruncated
+      };
+    }
+
+    // Step 2: Execute compiled Java program.
+    const execCmd =
+      stdin.length > 0
+        ? [
+            "sh",
+            "-c",
+            `printf '%s' '${Buffer.from(stdin, "utf8").toString("base64")}' | base64 -d | timeout -k 1s 3s java -cp /tmp Main`
+          ]
+        : [
+            "timeout",
+            "-k",
+            "1s",
+            "3s",
+            "java",
+            "-cp",
+            "/tmp",
+            "Main"
+          ];
+
+    const execution = await runCommand(container, execCmd);
+
+    const timedOut =
+      execution.exitCode === 124 ||
+      execution.exitCode === 137;
+
+    return {
+      status: timedOut
+        ? "TIME_LIMIT_EXCEEDED"
+        : execution.exitCode === null
+          ? "EXECUTION_ERROR"
+          : execution.exitCode === 0
+            ? "SUCCESS"
+            : "RUNTIME_ERROR",
+
+      phase: execution.exitCode === null ? "SYSTEM" : "EXECUTE",
+      stdout: execution.stdout,
+      stderr: execution.stderr,
+      exitCode: execution.exitCode,
+
+      executionTimeMs: Math.round(
+        performance.now() - startTime
+      ),
+
+      outputTruncated: execution.outputTruncated
+    };
+
+  } catch (error) {
+    return {
+      status: "EXECUTION_ERROR",
+      phase: "SYSTEM",
+      stdout: "",
+      stderr: error instanceof Error
+        ? error.message
+        : "Unknown execution error",
+      exitCode: null,
+      executionTimeMs: Math.round(
+        performance.now() - startTime
+      ),
+      outputTruncated: false
+    };
+
+  } finally {
+    if (container) {
+      try {
+        await container.remove({ force: true });
+      } catch (error) {
+        console.error(
+          "Container cleanup failed:",
+          error
+        );
+      }
+    }
+  }
+}

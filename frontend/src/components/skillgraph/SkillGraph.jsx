@@ -150,17 +150,13 @@ export default function SkillGraph({ onStartAssessment }) {
   const [error, setError] = useState(null);
 
   const loadGraph = useCallback(async () => {
-    const token = getAuthToken();
-    if (!token) {
-      navigate("/login");
-      return;
-    }
     setLoading(true);
     setError(null);
     try {
       const response = await fetch(`${API_BASE_URL}/progress/tracks/${DEFAULT_TRACK_ID}/graph`, {
         method: "GET",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
         cache: "no-store",
       });
       if (response.status === 401) {

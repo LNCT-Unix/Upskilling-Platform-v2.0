@@ -1,7 +1,7 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { User } from "lucide-react";
 import logo from "../../assets/octobyte-logo.jpeg";
-import { isAuthenticated, getCurrentUser, clearAuthSession } from "../../api/auth";
+import { isAuthenticated, getCurrentUser, logoutSession } from "../../api/auth";
 
 const NAV_ITEMS = [
   { label: "Dashboard", path: "/dashboard" },
@@ -17,9 +17,9 @@ export default function Navbar() {
   const loggedIn = isAuthenticated();
   const currentUser = getCurrentUser();
 
-  function handleAuthClick() {
+  async function handleAuthClick() {
     if (loggedIn) {
-      clearAuthSession();
+      await logoutSession();
       navigate("/login");
     } else {
       navigate("/login");

@@ -41,8 +41,8 @@ function Login() {
         return;
       }
 
-      // Store JWT token and user information
-      setAuthSession(data.accessToken, data.user);
+      // Store user information (JWT is in HttpOnly cookie)
+      setAuthSession(null, data.user ?? data);
 
       setSuccess(true);
       navigate("/dashboard");

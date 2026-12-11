@@ -1,10 +1,11 @@
-// Centralized auth utility functions for token and user session management
+// Centralized auth utility functions for user session management (HttpOnly cookie-based)
+import { API_BASE_URL } from "./config";
 
 const TOKEN_KEY = "token";
 const USER_KEY = "user";
 
 export function getAuthToken() {
-  return localStorage.getItem(TOKEN_KEY);
+  return null;
 }
 
 export function getCurrentUser() {
@@ -17,10 +18,7 @@ export function getCurrentUser() {
   }
 }
 
-export function setAuthSession(token, user) {
-  if (token) {
-    localStorage.setItem(TOKEN_KEY, token);
-  }
+export function setAuthSession(_token, user) {
   if (user) {
     localStorage.setItem(USER_KEY, JSON.stringify(user));
   }
@@ -31,7 +29,20 @@ export function clearAuthSession() {
   localStorage.removeItem(USER_KEY);
 }
 
+export async function logoutSession() {
+  try {
+    await fetch(`${API_BASE_URL}/auth/logout`, {
+      method: "POST",
+      credentials: "include",
+    });
+  } catch {
+    // Ignore network errors on logout; still clear local user state
+  } finally {
+    clearAuthSession();
+  }
+}
+
 export function isAuthenticated() {
-  return Boolean(getAuthToken());
+  return Boolean(getCurrentUser());
 }
 

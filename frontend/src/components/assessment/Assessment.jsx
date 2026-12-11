@@ -20,23 +20,16 @@ export default function Assessment() {
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const token = localStorage.getItem('token');
-
-  // Verify authentication and redirect skill-specific tests to MilestoneAssessment
+  // Redirect skill-specific tests to MilestoneAssessment
   useEffect(() => {
-    if (!token) {
-      navigate('/login');
-      return;
-    }
     const skillIdentifier = selectedSkillId || selectedSkillSlug;
     if (skillIdentifier) {
       navigate(`/milestone-assessment/${encodeURIComponent(skillIdentifier)}`, { replace: true });
     }
-  }, [token, selectedSkillId, selectedSkillSlug, navigate]);
+  }, [selectedSkillId, selectedSkillSlug, navigate]);
 
   const authHeaders = {
     'Content-Type': 'application/json',
-    'Authorization': `Bearer ${token}`
   };
 
   // 1. Start Assessment (GET /api/tracks/{trackSlug}/assessment/start)
@@ -51,6 +44,7 @@ export default function Assessment() {
     try {
       const res = await fetch(`${API_BASE_URL}/tracks/${track}/assessment/start`, {
         method: 'GET',
+        credentials: 'include',
         headers: authHeaders,
       });
 
@@ -87,6 +81,7 @@ export default function Assessment() {
     try {
       const res = await fetch(`${API_BASE_URL}/tracks/${track}/assessment/answers`, {
         method: 'POST',
+        credentials: 'include',
         headers: authHeaders,
         body: JSON.stringify({
           questionId: stepData.question.id,
