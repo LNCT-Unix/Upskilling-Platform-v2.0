@@ -44,6 +44,17 @@ export default function RevisionPlanPanel({
   if (!adaptation) return null;
 
   const topics = Array.isArray(adaptation.topics) ? adaptation.topics : [];
+  const alternativeResources = [];
+  const seenUrls = new Set();
+  topics.forEach((topic) => {
+    const topicResources = Array.isArray(topic.resources) ? topic.resources : [];
+    topicResources.forEach((res) => {
+      if (res?.url && !seenUrls.has(res.url)) {
+        seenUrls.add(res.url);
+        alternativeResources.push(res);
+      }
+    });
+  });
   const checklist = Array.isArray(adaptation.checklist)
     ? adaptation.checklist
     : [];
@@ -150,112 +161,78 @@ export default function RevisionPlanPanel({
         </div>
       )}
 
-      {/* Diagnostic summary */}
+      {/* Alternative resources */}
+      {alternativeResources.length > 0 && (
+        <div className="space-y-2.5">
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
+            <BookOpen className="h-4 w-4 text-violet-600" />
+            <span>Alternative Resources ({alternativeResources.length})</span>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            {alternativeResources.map((res, rIdx) => {
+              const typeLabel = RESOURCE_TYPE_LABELS[res.type] || "Resource";
+              const typeStyle =
+                RESOURCE_TYPE_STYLES[res.type] ||
+                "bg-slate-50 text-slate-700 border-slate-200";
+              return (
+                <a
+                  key={res.url || rIdx}
+                  href={res.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="group flex items-start justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs hover:border-violet-200 hover:bg-violet-50/50 transition-colors"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${typeStyle}`}
+                    >
+                      {typeLabel}
+                    </span>
+                    <span className="font-semibold text-slate-800 group-hover:text-violet-700">
+                      {res.title}
+                    </span>
+                    {res.platform && (
+                      <span className="text-slate-400">· {res.platform}</span>
+                    )}
+                  </div>
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400 group-hover:text-violet-600 mt-0.5" />
+                </a>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Topics */}
+      {topics.length > 0 && (
+        <div className="space-y-2">
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
+            <BookOpen className="h-4 w-4 text-violet-600" />
+            <span>Topics ({topics.length})</span>
+          </div>
+          <ul className="space-y-1.5">
+            {topics.map((topic, idx) => (
+              <li
+                key={topic.topicId || `${topic.name}-${idx}`}
+                className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-800"
+              >
+                {idx + 1}. {topic.name}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Report */}
       {adaptation.summary && (
         <div className="rounded-xl border border-amber-100 bg-white/90 p-3.5">
           <p className="text-xs font-bold uppercase tracking-wide text-amber-700 mb-1">
-            What to focus on
+            Report
           </p>
           <p className="text-sm leading-relaxed text-slate-700">
             {adaptation.summary}
           </p>
-        </div>
-      )}
-
-      {/* Targeted study topics */}
-      {topics.length > 0 && (
-        <div className="space-y-3">
-          <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
-            <BookOpen className="h-4 w-4 text-violet-600" />
-            <span>Targeted Topics ({topics.length})</span>
-          </div>
-
-          <div className="space-y-3">
-            {topics.map((topic, idx) => {
-              const keyPoints = Array.isArray(topic.keyPoints)
-                ? topic.keyPoints
-                : [];
-              const resources = Array.isArray(topic.resources)
-                ? topic.resources
-                : [];
-
-              return (
-                <div
-                  key={topic.topicId || `${topic.name}-${idx}`}
-                  className="rounded-xl border border-violet-100 bg-white p-4 shadow-xs space-y-2.5"
-                >
-                  <div>
-                    <h5 className="text-sm font-bold text-slate-900">
-                      {idx + 1}. {topic.name}
-                    </h5>
-                    {topic.reason && (
-                      <p className="mt-0.5 text-xs text-slate-600">
-                        {topic.reason}
-                      </p>
-                    )}
-                  </div>
-
-                  {keyPoints.length > 0 && (
-                    <ul className="list-disc pl-5 space-y-1 text-xs text-slate-700">
-                      {keyPoints.map((point, pIdx) => (
-                        <li key={pIdx}>{point}</li>
-                      ))}
-                    </ul>
-                  )}
-
-                  {resources.length > 0 && (
-                    <div className="pt-1 space-y-1.5">
-                      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                        Recommended resources
-                      </p>
-                      <div className="flex flex-col gap-1.5">
-                        {resources.map((res, rIdx) => {
-                          const typeLabel =
-                            RESOURCE_TYPE_LABELS[res.type] || "Resource";
-                          const typeStyle =
-                            RESOURCE_TYPE_STYLES[res.type] ||
-                            "bg-slate-50 text-slate-700 border-slate-200";
-                          return (
-                            <a
-                              key={res.url || rIdx}
-                              href={res.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="group flex items-start justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs hover:border-violet-200 hover:bg-violet-50/50 transition-colors"
-                            >
-                              <div className="space-y-0.5">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <span
-                                    className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${typeStyle}`}
-                                  >
-                                    {typeLabel}
-                                  </span>
-                                  <span className="font-semibold text-slate-800 group-hover:text-violet-700">
-                                    {res.title}
-                                  </span>
-                                  {res.platform && (
-                                    <span className="text-slate-400">
-                                      · {res.platform}
-                                    </span>
-                                  )}
-                                </div>
-                                {res.description && (
-                                  <p className="text-[11px] text-slate-500">
-                                    {res.description}
-                                  </p>
-                                )}
-                              </div>
-                              <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400 group-hover:text-violet-600 mt-0.5" />
-                            </a>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
         </div>
       )}
 

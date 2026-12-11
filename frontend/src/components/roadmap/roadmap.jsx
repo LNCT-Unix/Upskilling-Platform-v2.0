@@ -49,6 +49,7 @@ export default function Roadmap() {
   // Roadmap data from backend
   const [categories, setCategories] = useState([]);
   const [completed, setCompleted] = useState([]);
+  const [skillStatuses, setSkillStatuses] = useState({});
   const [adaptations, setAdaptations] = useState([]);
 
   // Loading and error states
@@ -160,6 +161,11 @@ export default function Roadmap() {
             ? progressData.completed
             : [];
           setCompleted(completedTopics);
+          setSkillStatuses(
+            progressData.skillStatuses && typeof progressData.skillStatuses === "object"
+              ? progressData.skillStatuses
+              : {}
+          );
           localStorage.setItem(STORAGE_KEY, JSON.stringify(completedTopics));
         } else {
           // Fallback to locally saved progress if progress endpoint returned non-OK status
@@ -318,6 +324,9 @@ export default function Roadmap() {
         setCompleted(data.completed);
         localStorage.setItem(STORAGE_KEY, JSON.stringify(data.completed));
       }
+      if (data && data.skillStatuses && typeof data.skillStatuses === "object") {
+        setSkillStatuses(data.skillStatuses);
+      }
     } catch (err) {
       console.error("Failed to update progress on backend:", err);
       // Revert optimistic update on server error
@@ -420,6 +429,23 @@ export default function Roadmap() {
 
   const selectedCategory = categories.find((item) => item.id === openCategory);
 
+  const isStepPassed = useCallback(
+    (step) => {
+      if (!step?.skillId) return false;
+      const status = (skillStatuses?.[step.skillId] || "").toUpperCase();
+      return status === "MASTERED" || status === "COMPLETED";
+    },
+    [skillStatuses]
+  );
+
+  // Hide revision plans once the learner has passed that skill's milestone
+  const activeAdaptations = adaptations.filter((adaptation) => {
+    const matchedStep = categories
+      .flatMap((cat) => cat.steps || [])
+      .find((step) => Boolean(matchAdaptationToStep([adaptation], step)));
+    return !matchedStep || !isStepPassed(matchedStep);
+  });
+
   // Loading state screen
   if (loading) {
     return (
@@ -470,11 +496,11 @@ export default function Roadmap() {
         )}
 
         {/* Active dynamic revision plans summary */}
-        {!selectedCategory && adaptations.length > 0 && (
+        {!selectedCategory && activeAdaptations.length > 0 && (
           <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50/80 p-5 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
               <h3 className="text-base font-bold text-amber-900">
-                Personalized Revision Plans ({adaptations.length})
+                Personalized Revision Plans ({activeAdaptations.length})
               </h3>
               <span className="text-xs font-medium text-amber-800">
                 Created from your milestone quiz answers
@@ -484,7 +510,7 @@ export default function Roadmap() {
               Pick a skill below to review targeted topics, alternative resources, and your catch-up checklist.
             </p>
             <div className="flex flex-wrap gap-2">
-              {adaptations.map((adaptation) => (
+              {activeAdaptations.map((adaptation) => (
                 <button
                   key={adaptation._id}
                   onClick={() => openStepForAdaptation(adaptation)}
@@ -507,7 +533,7 @@ export default function Roadmap() {
               const steps = cat.steps || [];
               const done = steps.filter(isStepDone).length;
               const revisionCount = steps.filter((step) =>
-                Boolean(matchAdaptationToStep(adaptations, step))
+                Boolean(matchAdaptationToStep(activeAdaptations, step))
               ).length;
 
               return (
@@ -579,7 +605,9 @@ export default function Roadmap() {
                 const title = getStepTitle(step);
                 const topics = getStepTopics(step);
                 const allTopicsCompleted = isStepDone(step);
-                const stepAdaptation = matchAdaptationToStep(adaptations, step);
+                const stepAdaptation = isStepPassed(step)
+                  ? null
+                  : matchAdaptationToStep(activeAdaptations, step);
 
                 const status = getStepStatus(step);
                 const locked = status === "Locked" || status === "LOCKED";
@@ -623,14 +651,6 @@ export default function Roadmap() {
                     {/* Topics & Dynamic Revision Plan */}
                     {isOpen && (
                       <div className="px-5 pb-5 space-y-4">
-                        {stepAdaptation && (
-                          <RevisionPlanPanel
-                            adaptation={stepAdaptation}
-                            onAdaptationUpdate={handleAdaptationUpdate}
-                            onAuthExpired={handleAuthExpired}
-                            onRetakeQuiz={() => navigateToQuiz(step)}
-                          />
-                        )}
                         <div className="space-y-2">
                         {topics.map((topic, index) => {
                           const name = getTopicName(topic);
@@ -771,6 +791,15 @@ export default function Roadmap() {
                         })}
 
                         </div>
+
+                        {stepAdaptation && (
+                          <RevisionPlanPanel
+                            adaptation={stepAdaptation}
+                            onAdaptationUpdate={handleAdaptationUpdate}
+                            onAuthExpired={handleAuthExpired}
+                            onRetakeQuiz={() => navigateToQuiz(step)}
+                          />
+                        )}
 
                         {/* Show this step's quiz only after every topic is completed */}
                         {allTopicsCompleted && (
