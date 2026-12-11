@@ -433,6 +433,33 @@ export default function Roadmap() {
         [navigate]
     );
 
+    // Open the coding workspace for the selected roadmap step.
+    const openCodingTest = useCallback(
+        (step) => {
+            const id = getStepId(step);
+            const title = getStepTitle(step);
+            const topics = getStepTopics(step);
+            const skillIdentifier =
+                step.skillId ||
+                step.skillSlug ||
+                step.slug ||
+                (title || "")
+                    .toLowerCase()
+                    .replace(/\band\b/g, "")
+                    .replace(/[^a-z0-9]+/g, "-")
+                    .replace(/^-|-$/g, "");
+
+            navigate(`/coding-workspace/${encodeURIComponent(skillIdentifier)}`, {
+                state: {
+                    stepId: id,
+                    stepTitle: title,
+                    topics: topics.map((topic) => getTopicName(topic)),
+                },
+            });
+        },
+        [navigate]
+    );
+
     const selectedCategory = categories.find((item) => item.id === openCategory);
 
     // Loading state screen
@@ -859,14 +886,23 @@ export default function Roadmap() {
                                                 );
                                             })}
 
-                                            {/* Show this step's quiz only after every topic is completed */}
+                                            {/* Show Quiz and Coding Test only after every topic is completed */}
                                             {allTopicsCompleted && !milestoneFailed && (
-                                                <div className="mt-5 flex justify-end border-t border-gray-200 pt-4">
+                                                <div className="mt-5 flex flex-wrap justify-end gap-3 border-t border-gray-200 pt-4">
                                                     <button
+                                                        type="button"
                                                         onClick={() => openMilestone(step)}
                                                         className="rounded-full bg-violet-600 px-6 py-3 text-sm font-semibold text-white hover:bg-violet-700 transition-all cursor-pointer"
                                                     >
                                                         Take Quiz →
+                                                    </button>
+
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => openCodingTest(step)}
+                                                        className="rounded-full bg-slate-800 px-6 py-3 text-sm font-semibold text-white hover:bg-slate-900 transition-all cursor-pointer"
+                                                    >
+                                                        Take Test →
                                                     </button>
                                                 </div>
                                             )}

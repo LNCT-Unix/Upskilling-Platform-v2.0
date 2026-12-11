@@ -1,3 +1,4 @@
+
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Route, Routes, Navigate } from 'react-router-dom';
 import AppLayout from './components/layout/AppLayout';
@@ -6,7 +7,7 @@ import TermsOfService from "./pages/legal/TermsOfService";
 import CookiePolicy from "./pages/legal/CookiePolicy";
 import './App.css';
 
-// Lazy-loaded route components for fast initial load & dynamic code-splitting
+// Lazy-loaded route components
 const Landing = lazy(() => import('./components/landing/Landing'));
 const Login = lazy(() => import('./components/auth/Login'));
 const Signup = lazy(() => import('./components/auth/Signup'));
@@ -19,13 +20,18 @@ const Roadmap = lazy(() => import('./components/roadmap/roadmap'));
 const MilestoneAssessment = lazy(() => import('./components/assessment/MilestoneAssessment'));
 const GitHubConnect = lazy(() => import('./components/github/GitHubConnect'));
 
+// Coding workspace
+const CodingWorkspace = lazy(() => import('./components/coding/CodingWorkspace'));
+
 // Loading fallback component
 function PageLoader() {
   return (
     <div className="flex h-64 w-full items-center justify-center">
       <div className="flex items-center gap-3">
         <div className="h-6 w-6 animate-spin rounded-full border-3 border-violet-600 border-t-transparent" />
-        <span className="text-sm font-medium text-slate-500">Loading page...</span>
+        <span className="text-sm font-medium text-slate-500">
+          Loading page...
+        </span>
       </div>
     </div>
   );
@@ -36,13 +42,19 @@ function App() {
     <BrowserRouter>
       <Suspense fallback={<PageLoader />}>
         <Routes>
-          {/* Public standalone pages (landing & auth) */}
+          {/* Public standalone pages */}
           <Route path="/" element={<Landing />} />
           <Route path="/login" element={<Login />} />
           <Route path="/signup" element={<Signup />} />
           <Route path="/oauth2/callback" element={<OAuthCallback />} />
 
-          {/* Application pages sharing the persistent Navbar via AppLayout */}
+          {/* Full-screen coding workspace */}
+          <Route
+            path="/coding-workspace/:skillId"
+            element={<CodingWorkspace />}
+          />
+
+          {/* Application pages sharing persistent Navbar */}
           <Route element={<AppLayout />}>
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/assessment" element={<Assessment />} />

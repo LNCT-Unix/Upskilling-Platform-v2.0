@@ -10,7 +10,7 @@ export default defineConfig({
     host: '0.0.0.0',
     proxy: {
       '/api': {
-        target: 'https://podcasts-kentucky-glossary-announced.trycloudflare.com', // yahan apna deployed backend URL
+        target: 'https://generally-portions-else-motor.trycloudflare.com', // yahan apna deployed backend URL
         changeOrigin: true,
         secure: true,
         cookieDomainRewrite: 'localhost',
