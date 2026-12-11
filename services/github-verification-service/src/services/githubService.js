@@ -1,5 +1,5 @@
 import { Octokit } from "@octokit/rest";
-
+import{parseGithubUrl} from "../utils/parseGithubUrl.js";
 const IGNORED_PATH_PATTERNS = [
   /^node_modules\//,
   /\/node_modules\//,
@@ -116,4 +116,9 @@ export async function fetchRepoSnapshot({ owner, repo, branch = "main", token })
   );
 
   return capFilesForLlm(fetched.filter(Boolean));
+}
+
+export async function fetchPublicRepoForVerification({ repoUrl, branch, token }) {
+  // anni bhai yaha likhna isake andar se repo fetch krva lena
+  throw new Error("fetchPublicRepoForVerification not implemented yet");
 }
