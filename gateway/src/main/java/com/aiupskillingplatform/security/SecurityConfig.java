@@ -138,7 +138,11 @@ public class SecurityConfig {
                                                                 "/api/tracks/*/graph",
                                                                 "/api/roadmaps/**",
                                                                 "/api/health",
-                                                                "/api/auth/oauth2/exchange")
+                                                                "/api/auth/oauth2/exchange",
+                                                                "/swagger-ui.html",
+                                                                "/swagger-ui/**",
+                                                                "/v3/api-docs",
+                                                                "/v3/api-docs/**")
                                                 .permitAll()
 
                                                 .requestMatchers(
