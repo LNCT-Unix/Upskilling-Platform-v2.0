@@ -7,17 +7,11 @@ import com.aiupskillingplatform.repositories.SkillDependencyRepository;
 import com.aiupskillingplatform.repositories.SkillRepository;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.cache.Cache;
-import org.springframework.cache.CacheManager;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.UUID;
 
-@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional
@@ -26,7 +20,7 @@ public class SkillDependencyService {
     private final SkillRepository skillRepository;
     private final SkillDependencyRepository dependencyRepository;
     private final SkillGraphService skillGraphService;
-    private final CacheManager cacheManager;
+    private final SkillGraphCacheService graphCacheService;
 
     public SkillDependencyResponseDTO addDependency(UUID prerequisiteSkillId, UUID dependentSkillId) {
         if (prerequisiteSkillId.equals(dependentSkillId)) {
@@ -77,20 +71,7 @@ public class SkillDependencyService {
     }
 
     private void evictTrackCache(UUID trackId) {
-        Runnable evict = () -> {
-            try {
-                Cache cache = cacheManager != null ? cacheManager.getCache("staticSkillGraph") : null;
-                if (cache != null) cache.evictIfPresent(trackId);
-            } catch (RuntimeException e) {
-                log.warn("Cache EVICT error [{}]: {}", trackId, e.getMessage());
-            }
-        };
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override public void afterCommit() { evict.run(); }
-            });
-        } else {
-            evict.run();
-        }
+        // Evicts staticSkillGraph, skillGraphTopo and skillGraphEdges after commit
+        graphCacheService.evictTrack(trackId);
     }
 }

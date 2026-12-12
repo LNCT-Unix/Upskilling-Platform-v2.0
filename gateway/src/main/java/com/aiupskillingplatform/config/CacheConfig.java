@@ -1,14 +1,47 @@
 package com.aiupskillingplatform.config;
 
+import com.aiupskillingplatform.services.dag.SkillGraphCacheService;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.Cache;
 import org.springframework.cache.annotation.CachingConfigurer;
 import org.springframework.cache.interceptor.CacheErrorHandler;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.data.redis.cache.RedisCacheConfiguration;
+import org.springframework.data.redis.cache.RedisCacheManager;
+import org.springframework.data.redis.connection.RedisConnectionFactory;
+
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
 
 @Slf4j
 @Configuration
 public class CacheConfig implements CachingConfigurer {
+
+    @Bean
+    public RedisCacheManager cacheManager(
+            RedisConnectionFactory connectionFactory,
+            @Value("${app.cache.ttl.default:6h}") Duration defaultTtl,
+            @Value("${app.cache.ttl.static-skill-graph:6h}") Duration staticSkillGraphTtl,
+            @Value("${app.cache.ttl.skill-graph-topo:6h}") Duration skillGraphTopoTtl,
+            @Value("${app.cache.ttl.skill-graph-edges:6h}") Duration skillGraphEdgesTtl
+    ) {
+        RedisCacheConfiguration defaults = RedisCacheConfiguration.defaultCacheConfig(getClass().getClassLoader())
+                .entryTtl(defaultTtl)
+                .disableCachingNullValues();
+
+        Map<String, RedisCacheConfiguration> perCache = new HashMap<>();
+        perCache.put(SkillGraphCacheService.STATIC_SKILL_GRAPH_CACHE, defaults.entryTtl(staticSkillGraphTtl));
+        perCache.put(SkillGraphCacheService.TOPO_CACHE, defaults.entryTtl(skillGraphTopoTtl));
+        perCache.put(SkillGraphCacheService.EDGES_CACHE, defaults.entryTtl(skillGraphEdgesTtl));
+
+        return RedisCacheManager.builder(connectionFactory)
+                .cacheDefaults(defaults)
+                .withInitialCacheConfigurations(perCache)
+                .build();
+    }
 
     @Override
     public CacheErrorHandler errorHandler() {
