@@ -4,7 +4,7 @@ const questionSchema = new mongoose.Schema(
   {
     id: { type: String, required: true },
     question: { type: String, required: true },
-    type: { type: String, enum: ["mcq", "short_answer"], required: true },
+    type: { type: String, enum: ["mcq", "short_answer", "coding"], required: true },
     options: { type: [String], default: [] },
     expectedAnswer: { type: String, required: true },
     rubric: { type: String, default: "" },
