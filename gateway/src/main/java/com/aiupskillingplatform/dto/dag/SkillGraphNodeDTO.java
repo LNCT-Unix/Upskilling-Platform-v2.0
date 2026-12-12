@@ -1,6 +1,7 @@
 
 package com.aiupskillingplatform.dto.dag;
 
+import java.io.Serializable;
 import java.util.UUID;
 
 public record SkillGraphNodeDTO(
@@ -14,4 +15,4 @@ public record SkillGraphNodeDTO(
         Double masteryScore,
         Integer roadmapCategoryId,
         Integer roadmapStepId
-) {}
+) implements Serializable {}

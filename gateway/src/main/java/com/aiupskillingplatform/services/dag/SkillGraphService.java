@@ -11,6 +11,7 @@ import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -32,6 +33,7 @@ public class SkillGraphService {
     private final RoadmapStepRepository roadmapStepRepository;
 
     // Static graph for public endpoint
+    @Cacheable(value = "staticSkillGraph", key = "#trackId")
     public SkillGraphResponseDTO getSkillGraph(UUID trackId) {
 
         validateTrack(trackId);
