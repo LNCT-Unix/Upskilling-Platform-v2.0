@@ -4,6 +4,8 @@ import cors from "cors";
 import connectDB from "./config/db.js";
 import verifyInternalAuth from "./middlewares/verifyInternalAuth.js";
 import verificationRoutes from "./routes/verificationRoutes.js";
+import swaggerUi from "swagger-ui-express";
+import swaggerSpec from "./config/swagger.js";
 
 const app = express();
 
@@ -23,10 +25,28 @@ app.get("/", (req, res) => {
   res.json({ status: "ok", service: "github-verification-service" });
 });
 
+app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+app.get("/api-docs.json", (req, res) => {
+  res.json(swaggerSpec);
+});
+
 app.use("/api", verifyInternalAuth);
 app.use("/api/verify", verificationRoutes);
 
-const PORT = process.env.PORT || 4000;
+app.use((err, req, res, next) => {
+  if (err instanceof SyntaxError && err.status === 400 && "body" in err) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid JSON body (escape newlines as \\n inside strings)"
+    });
+  }
+  return res.status(err.statusCode || 500).json({
+    success: false,
+    message: err.message || "Internal server error"
+  });
+});
+
+const PORT = process.env.PORT;
 
 connectDB()
   .then(() => {
