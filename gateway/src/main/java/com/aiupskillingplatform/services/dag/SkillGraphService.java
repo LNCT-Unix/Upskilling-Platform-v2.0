@@ -1,4 +1,3 @@
-
 package com.aiupskillingplatform.services.dag;
 
 import com.aiupskillingplatform.dto.dag.SkillGraphEdgeDTO;
@@ -30,21 +29,18 @@ public class SkillGraphService {
     private final TrackRepository trackRepository;
     private final UserRepository userRepository;
     private final UserSkillMasteryRepository masteryRepository;
-    private final RoadmapStepRepository roadmapStepRepository;
+    private final SkillGraphCacheService graphCache;
 
     // Static graph for public endpoint
-    @Cacheable(value = "staticSkillGraph", key = "#trackId")
+    @Cacheable(value = SkillGraphCacheService.STATIC_SKILL_GRAPH_CACHE, key = "#trackId", unless = "#result == null")
     public SkillGraphResponseDTO getSkillGraph(UUID trackId) {
 
         validateTrack(trackId);
 
-        List<Skill> skills = getTopologicalOrder(trackId);
-        List<SkillGraphNodeDTO> nodes = buildNodeDTOs(skills, null);
-
         return new SkillGraphResponseDTO(
                 trackId,
-                nodes,
-                getEdges(trackId)
+                graphCache.getTopologicalNodes(trackId),
+                graphCache.getEdges(trackId)
         );
     }
 
@@ -75,7 +71,9 @@ public class SkillGraphService {
                         )
                 );
 
-        List<Skill> skills = getTopologicalOrder(trackId);
+        // Static, cached parts: topological node order and edges
+        List<SkillGraphNodeDTO> staticNodes = graphCache.getTopologicalNodes(trackId);
+        List<SkillGraphEdgeDTO> edges = graphCache.getEdges(trackId);
 
         // Fetch all mastery records for this user and track
         List<UserSkillMastery> masteryRecords =
@@ -94,193 +92,30 @@ public class SkillGraphService {
             );
         }
 
-        List<SkillGraphNodeDTO> nodes = buildNodeDTOs(skills, masteryMap);
-
-        return new SkillGraphResponseDTO(
-                trackId,
-                nodes,
-                getEdges(trackId)
-        );
-    }
-
-    private List<SkillGraphNodeDTO> buildNodeDTOs(
-            List<Skill> skills,
-            Map<UUID, UserSkillMastery> masteryMap
-    ) {
-        Map<UUID, RoadmapStep> stepBySkillId = loadRoadmapStepsBySkillId(skills);
-        List<SkillGraphNodeDTO> nodes = new ArrayList<>(skills.size());
-
-        for (Skill skill : skills) {
-            String categoryName =
-                    skill.getCategory() != null
-                            ? skill.getCategory().getName()
-                            : null;
-
-            String status = null;
-            Double masteryScore = null;
-            if (masteryMap != null) {
-                UserSkillMastery mastery = masteryMap.get(skill.getId());
-                status = mastery != null && mastery.getStatus() != null
-                        ? mastery.getStatus()
-                        : "LOCKED";
-                masteryScore = mastery != null
-                        ? mastery.getMasteryScore()
-                        : 0.0;
-            }
-
-            RoadmapStep linkedStep = stepBySkillId.get(skill.getId());
-            Integer roadmapCategoryId = linkedStep != null && linkedStep.getCategory() != null
-                    ? linkedStep.getCategory().getId()
-                    : null;
-            Integer roadmapStepId = linkedStep != null ? linkedStep.getId() : null;
+        // Overlay per-user mastery (never cached) on the cached static nodes
+        List<SkillGraphNodeDTO> nodes = new ArrayList<>(staticNodes.size());
+        for (SkillGraphNodeDTO node : staticNodes) {
+            UserSkillMastery mastery = masteryMap.get(node.id());
+            String status = mastery != null && mastery.getStatus() != null
+                    ? mastery.getStatus()
+                    : "LOCKED";
+            Double masteryScore = mastery != null ? mastery.getMasteryScore() : 0.0;
 
             nodes.add(new SkillGraphNodeDTO(
-                    skill.getId(),
-                    skill.getName(),
-                    skill.getSlug(),
-                    skill.getDifficultyLevel(),
-                    skill.getSortOrder(),
-                    categoryName,
+                    node.id(),
+                    node.name(),
+                    node.slug(),
+                    node.difficultyLevel(),
+                    node.sortOrder(),
+                    node.categoryName(),
                     status,
                     masteryScore,
-                    roadmapCategoryId,
-                    roadmapStepId
+                    node.roadmapCategoryId(),
+                    node.roadmapStepId()
             ));
         }
 
-        return nodes;
-    }
-
-    private Map<UUID, RoadmapStep> loadRoadmapStepsBySkillId(List<Skill> skills) {
-        if (skills.isEmpty()) {
-            return Collections.emptyMap();
-        }
-        List<UUID> skillIds = skills.stream().map(Skill::getId).toList();
-        Map<UUID, RoadmapStep> bySkillId = new HashMap<>();
-        for (RoadmapStep step : roadmapStepRepository.findBySkillIdInWithCategory(skillIds)) {
-            if (step.getSkill() != null) {
-                bySkillId.putIfAbsent(step.getSkill().getId(), step);
-            }
-        }
-        return bySkillId;
-    }
-
-    // Fetch active dependency edges
-    private List<SkillGraphEdgeDTO> getEdges(UUID trackId) {
-
-        List<SkillDependency> dependencies =
-                dependencyRepository.findByTrackId(trackId);
-
-        List<SkillGraphEdgeDTO> edges = new ArrayList<>();
-
-        for (SkillDependency dependency : dependencies) {
-
-            if (dependency.getPrerequisiteSkill().isActive()
-                    && dependency.getDependentSkill().isActive()) {
-
-                edges.add(new SkillGraphEdgeDTO(
-                        dependency.getPrerequisiteSkill().getId(),
-                        dependency.getDependentSkill().getId()
-                ));
-            }
-        }
-
-        return edges;
-    }
-
-    // Topological sorting using Kahn's algorithm
-    public List<Skill> getTopologicalOrder(UUID trackId) {
-
-        validateTrack(trackId);
-
-        List<Skill> skills =
-                skillRepository.findByTrackIdAndActiveTrueOrderBySortOrderAsc(
-                        trackId
-                );
-
-        if (skills.isEmpty()) {
-            return Collections.emptyList();
-        }
-
-        List<SkillDependency> dependencies =
-                dependencyRepository.findByTrackId(trackId);
-
-        Map<UUID, Skill> skillMap = new HashMap<>();
-        Map<UUID, Integer> inDegree = new HashMap<>();
-        Map<UUID, List<UUID>> adjacencyList = new HashMap<>();
-
-        for (Skill skill : skills) {
-
-            UUID id = skill.getId();
-
-            skillMap.put(id, skill);
-            inDegree.put(id, 0);
-            adjacencyList.put(id, new ArrayList<>());
-        }
-
-        for (SkillDependency dependency : dependencies) {
-
-            UUID prereqId =
-                    dependency.getPrerequisiteSkill().getId();
-
-            UUID dependentId =
-                    dependency.getDependentSkill().getId();
-
-            if (skillMap.containsKey(prereqId)
-                    && skillMap.containsKey(dependentId)) {
-
-                adjacencyList.get(prereqId).add(dependentId);
-
-                inDegree.put(
-                        dependentId,
-                        inDegree.get(dependentId) + 1
-                );
-            }
-        }
-
-        PriorityQueue<Skill> queue = new PriorityQueue<>(
-                Comparator.comparing(
-                        Skill::getSortOrder,
-                        Comparator.nullsLast(Integer::compareTo)
-                ).thenComparing(Skill::getName)
-        );
-
-        for (Skill skill : skills) {
-
-            if (inDegree.get(skill.getId()) == 0) {
-                queue.add(skill);
-            }
-        }
-
-        List<Skill> ordered = new ArrayList<>();
-
-        while (!queue.isEmpty()) {
-
-            Skill current = queue.poll();
-
-            ordered.add(current);
-
-            for (UUID dependentId :
-                    adjacencyList.get(current.getId())) {
-
-                int updatedDegree =
-                        inDegree.get(dependentId) - 1;
-
-                inDegree.put(dependentId, updatedDegree);
-
-                if (updatedDegree == 0) {
-                    queue.add(skillMap.get(dependentId));
-                }
-            }
-        }
-
-        if (ordered.size() != skills.size()) {
-            throw new IllegalStateException(
-                    "Cycle detected in track graph"
-            );
-        }
-
-        return ordered;
+        return new SkillGraphResponseDTO(trackId, nodes, edges);
     }
 
     // Existing path-checking functionality
