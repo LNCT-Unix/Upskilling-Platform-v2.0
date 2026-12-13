@@ -1,6 +1,8 @@
 package com.aiupskillingplatform.config;
 
+import com.aiupskillingplatform.security.CachedUserLookupService;
 import com.aiupskillingplatform.services.dag.SkillGraphCacheService;
+import com.aiupskillingplatform.services.roadmap.RoadmapStructureCacheService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.Cache;
@@ -26,7 +28,9 @@ public class CacheConfig implements CachingConfigurer {
             @Value("${app.cache.ttl.default:6h}") Duration defaultTtl,
             @Value("${app.cache.ttl.static-skill-graph:6h}") Duration staticSkillGraphTtl,
             @Value("${app.cache.ttl.skill-graph-topo:6h}") Duration skillGraphTopoTtl,
-            @Value("${app.cache.ttl.skill-graph-edges:6h}") Duration skillGraphEdgesTtl
+            @Value("${app.cache.ttl.skill-graph-edges:6h}") Duration skillGraphEdgesTtl,
+            @Value("${app.cache.ttl.roadmap-structure:12h}") Duration roadmapStructureTtl,
+            @Value("${app.cache.ttl.user-auth:5m}") Duration userAuthTtl
     ) {
         RedisCacheConfiguration defaults = RedisCacheConfiguration.defaultCacheConfig(getClass().getClassLoader())
                 .entryTtl(defaultTtl)
@@ -36,6 +40,8 @@ public class CacheConfig implements CachingConfigurer {
         perCache.put(SkillGraphCacheService.STATIC_SKILL_GRAPH_CACHE, defaults.entryTtl(staticSkillGraphTtl));
         perCache.put(SkillGraphCacheService.TOPO_CACHE, defaults.entryTtl(skillGraphTopoTtl));
         perCache.put(SkillGraphCacheService.EDGES_CACHE, defaults.entryTtl(skillGraphEdgesTtl));
+        perCache.put(RoadmapStructureCacheService.ROADMAP_STRUCTURE_CACHE, defaults.entryTtl(roadmapStructureTtl));
+        perCache.put(CachedUserLookupService.USER_AUTH_CACHE, defaults.entryTtl(userAuthTtl));
 
         return RedisCacheManager.builder(connectionFactory)
                 .cacheDefaults(defaults)

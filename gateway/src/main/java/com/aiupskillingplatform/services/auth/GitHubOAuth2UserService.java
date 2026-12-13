@@ -4,6 +4,7 @@ import com.aiupskillingplatform.entities.User;
 import com.aiupskillingplatform.enums.Role;
 import com.aiupskillingplatform.enums.UserStatus;
 import com.aiupskillingplatform.repositories.UserRepository;
+import com.aiupskillingplatform.security.CachedUserLookupService;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.client.userinfo.DefaultOAuth2UserService;
@@ -21,10 +22,15 @@ import java.util.Map;
 public class GitHubOAuth2UserService extends DefaultOAuth2UserService {
 
     private final UserRepository userRepository;
+    private final CachedUserLookupService cachedUserLookupService;
     private final RestClient restClient;
 
-    public GitHubOAuth2UserService(UserRepository userRepository) {
+    public GitHubOAuth2UserService(
+            UserRepository userRepository,
+            CachedUserLookupService cachedUserLookupService
+    ) {
         this.userRepository = userRepository;
+        this.cachedUserLookupService = cachedUserLookupService;
         this.restClient = RestClient.create();
     }
 
@@ -130,6 +136,8 @@ public class GitHubOAuth2UserService extends DefaultOAuth2UserService {
         user.setRole(Role.USER);
         user.setStatus(UserStatus.ACTIVE);
 
-        return userRepository.save(user);
+        User savedUser = userRepository.save(user);
+        cachedUserLookupService.evictUser(savedUser.getEmail());
+        return savedUser;
     }
 }

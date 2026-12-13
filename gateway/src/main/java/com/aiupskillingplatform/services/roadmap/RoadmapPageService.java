@@ -15,65 +15,16 @@ import java.util.*;
 @RequiredArgsConstructor
 public class RoadmapPageService {
 
-    private final RoadmapCategoryRepository roadmapCategoryRepository;
-    private final RoadmapStepRepository stepRepository;
     private final RoadmapTopicRepository topicRepository;
     private final RoadmapResourceRepository resourceRepository;
     private final RoadmapUserProgressRepository userProgressRepository;
     private final TrackRepository trackRepository;
     private final UserSkillMasteryRepository masteryRepository;
     private final CodingQuestionRepository codingQuestionRepository;
+    private final RoadmapStructureCacheService roadmapStructureCacheService;
 
-    @Transactional(readOnly = true) //improves performance cause persistanceContext has lower load
     public RoadmapStructureResponseDTO getRoadmapStructure(String trackName) {
-        Track track = resolveSkill(trackName);
-        List<RoadmapCategory> categories = roadmapCategoryRepository.findByTrackIdOrderByIdAsc(track.getId());
-        List<RoadmapStep> steps = stepRepository.findByCategoryTrackIdOrderByIdAsc(track.getId());
-        List<RoadmapTopic> topics = topicRepository.findByTrackIdOrderByOrderAsc(track.getId());
-
-        // Group topics by step_id
-        Map<Integer, List<TopicDTO>> topicsByStepId = new HashMap<>();
-        for (RoadmapTopic topic : topics) {
-            Integer stepId = topic.getStep().getId();
-            if (!topicsByStepId.containsKey(stepId)) {
-                topicsByStepId.put(stepId, new ArrayList<>());
-            }
-            topicsByStepId.get(stepId).add(new TopicDTO(
-                    topic.getId(),
-                    topic.getName(),
-                    topic.getPoints()
-            ));
-        }
-
-        // Group steps by category_id
-        Map<Integer, List<StepDTO>> stepsByCategoryId = new HashMap<>();
-        for (RoadmapStep step : steps) {
-            Integer catId = step.getCategory().getId();
-            List<TopicDTO> stepTopics = topicsByStepId.getOrDefault(step.getId(), Collections.emptyList());
-            if (!stepsByCategoryId.containsKey(catId)) {
-                stepsByCategoryId.put(catId, new ArrayList<>());
-            }
-            Skill linkedSkill = step.getSkill();
-            stepsByCategoryId.get(catId).add(new StepDTO(
-                    step.getId(),
-                    step.getTitle(),
-                    linkedSkill != null ? linkedSkill.getId() : null,
-                    linkedSkill != null ? linkedSkill.getSlug() : null,
-                    stepTopics
-            ));
-        }
-        //Add all categories to a list of CategoryDTO :
-        List<CategoryDTO> categoryDTOs = new ArrayList<>();
-        for (RoadmapCategory cat : categories) {
-            List<StepDTO> catSteps = stepsByCategoryId.getOrDefault(cat.getId(), Collections.emptyList());
-            categoryDTOs.add(new CategoryDTO(
-                    cat.getId(),
-                    cat.getTitle(),
-                    catSteps
-            ));
-        }
-        //Using a record so no constructor required
-        return new RoadmapStructureResponseDTO(categoryDTOs);
+        return roadmapStructureCacheService.getRoadmapStructure(trackName);
     }
 
     @Transactional(readOnly = true)

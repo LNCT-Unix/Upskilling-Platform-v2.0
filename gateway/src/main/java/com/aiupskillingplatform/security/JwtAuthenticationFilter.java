@@ -1,15 +1,17 @@
 package com.aiupskillingplatform.security;
 
+import com.aiupskillingplatform.enums.UserStatus;
 import com.aiupskillingplatform.services.auth.JwtService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -22,14 +24,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final String ACCESS_COOKIE = "access_token";
 
     private final JwtService jwtService;
-    private final UserDetailsService userDetailsService;
+    private final CachedUserLookupService cachedUserLookupService;
 
     public JwtAuthenticationFilter(
             JwtService jwtService,
-            UserDetailsService userDetailsService
+            CachedUserLookupService cachedUserLookupService
     ) {
         this.jwtService = jwtService;
-        this.userDetailsService = userDetailsService;
+        this.cachedUserLookupService = cachedUserLookupService;
     }
 
     private String extractToken(HttpServletRequest request) {
@@ -73,8 +75,19 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (email != null &&
                     SecurityContextHolder.getContext().getAuthentication() == null) {
 
-                UserDetails userDetails =
-                        userDetailsService.loadUserByUsername(email);
+                CachedAuthUser authUser = cachedUserLookupService.findByEmail(email);
+                if (authUser == null) {
+                    throw new UsernameNotFoundException("User not found");
+                }
+                if (authUser.status() != UserStatus.ACTIVE) {
+                    throw new DisabledException("User account is disabled");
+                }
+
+                UserDetails userDetails = org.springframework.security.core.userdetails.User
+                        .withUsername(authUser.email())
+                        .password("")
+                        .roles(authUser.role().name())
+                        .build();
 
                 if (jwtService.isTokenValid(token, userDetails)) {
 

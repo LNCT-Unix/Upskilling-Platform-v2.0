@@ -8,6 +8,7 @@ import com.aiupskillingplatform.entities.User;
 import com.aiupskillingplatform.enums.Role;
 import com.aiupskillingplatform.enums.UserStatus;
 import com.aiupskillingplatform.repositories.UserRepository;
+import com.aiupskillingplatform.security.CachedUserLookupService;
 import com.aiupskillingplatform.services.auth.JwtService;
 
 import org.springframework.http.HttpStatus;
@@ -24,15 +25,18 @@ public class AuthService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final CachedUserLookupService cachedUserLookupService;
 
     public AuthService(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
-            JwtService jwtService
+            JwtService jwtService,
+            CachedUserLookupService cachedUserLookupService
     ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.cachedUserLookupService = cachedUserLookupService;
     }
 
     public UserResponse register(RegisterRequest request) {
@@ -55,6 +59,7 @@ public class AuthService {
         user.setStatus(UserStatus.ACTIVE);
 
         User savedUser = userRepository.save(user);
+        cachedUserLookupService.evictUser(savedUser.getEmail());
 
         return new UserResponse(
                 savedUser.getId(),
