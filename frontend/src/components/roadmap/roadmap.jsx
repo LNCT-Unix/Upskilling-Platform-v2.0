@@ -25,6 +25,7 @@ const MILESTONE_TOTAL_QUESTIONS = 8;
 const badgeStyle = {
     Completed: "bg-green-100 text-green-700",
     "In Progress": "bg-violet-100 text-violet-700",
+    Unlocked: "bg-violet-100 text-violet-700",
     Locked: "bg-slate-100 text-slate-500",
     LEARNED: "bg-green-100 text-green-700",
     FRONTIER: "bg-violet-100 text-violet-700",
@@ -398,11 +399,11 @@ export default function Roadmap() {
         [isStepCompleted, isStepUnlocked]
     );
 
-    // Step status calculation
+    // Step status calculation (Completed only after the milestone is passed)
     const getStepStatus = useCallback(
         (step) => {
             if (isStepCompleted(step)) return "Completed";
-            return isStepUnlocked(step) ? "In Progress" : "Locked";
+            return isStepUnlocked(step) ? "Unlocked" : "Locked";
         },
         [isStepCompleted, isStepUnlocked]
     );
@@ -658,6 +659,9 @@ export default function Roadmap() {
                             const revision = isSkillMastered ? null : getRevision(step);
                             const milestoneFailed = Boolean(revision);
 
+                            // Ticks are final once the quiz is ready, failed or passed
+                            const ticksLocked = allTopicsCompleted || isSkillMastered || milestoneFailed;
+
                             return (
                                 <div
                                     key={id}
@@ -796,13 +800,16 @@ export default function Roadmap() {
 
                                                                 {/* Completion checkbox */}
                                                                 <button
+                                                                    disabled={done && ticksLocked}
                                                                     onClick={() => toggleTopic(key)}
                                                                     title={
                                                                         done
-                                                                            ? "Mark as not done"
+                                                                            ? ticksLocked
+                                                                                ? "Completed (locked)"
+                                                                                : "Mark as not done"
                                                                             : "Mark as done"
                                                                     }
-                                                                    className={`flex h-7 w-7 items-center justify-center rounded-full border-2 text-sm font-bold cursor-pointer transition-colors ${
+                                                                    className={`flex h-7 w-7 items-center justify-center rounded-full border-2 text-sm font-bold cursor-pointer disabled:cursor-not-allowed transition-colors ${
                                                                         done
                                                                             ? "border-green-500 bg-green-500 text-white"
                                                                             : "border-slate-300 bg-white text-transparent hover:border-violet-400"
