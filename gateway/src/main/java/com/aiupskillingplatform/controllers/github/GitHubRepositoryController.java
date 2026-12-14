@@ -14,10 +14,12 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.core.Authentication;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -37,8 +39,16 @@ public class GitHubRepositoryController {
     }
 
     @GetMapping
-    public ResponseEntity<GitHubRepositoryResponseDTO> getRepository(Authentication authentication) {
-        return ResponseEntity.ok(gitHubRepositoryService.getRepository(authentication));
+    public ResponseEntity<GitHubRepositoryResponseDTO> getRepository(
+            @RequestParam String track,
+            Authentication authentication
+    ) {
+        return ResponseEntity.ok(gitHubRepositoryService.getRepository(track, authentication));
+    }
+
+    @GetMapping("/all")
+    public ResponseEntity<List<GitHubRepositoryResponseDTO>> getAllRepositories(Authentication authentication) {
+        return ResponseEntity.ok(gitHubRepositoryService.getAllRepositories(authentication));
     }
 
     @PutMapping
@@ -50,8 +60,11 @@ public class GitHubRepositoryController {
     }
 
     @DeleteMapping
-    public ResponseEntity<Map<String, String>> deleteRepository(Authentication authentication) {
-        gitHubRepositoryService.deleteRepository(authentication);
+    public ResponseEntity<Map<String, String>> deleteRepository(
+            @RequestParam String track,
+            Authentication authentication
+    ) {
+        gitHubRepositoryService.deleteRepository(track, authentication);
         return ResponseEntity.ok(Map.of("message", "GitHub repository deleted successfully"));
     }
 
@@ -89,6 +102,20 @@ public class GitHubRepositoryController {
                 ));
     }
 
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ApiErrorResponse> handleMissingParam(
+            MissingServletRequestParameterException ex,
+            HttpServletRequest request
+    ) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ApiErrorResponse.of(
+                        HttpStatus.BAD_REQUEST.value(),
+                        HttpStatus.BAD_REQUEST.getReasonPhrase(),
+                        ex.getMessage(),
+                        request.getRequestURI()
+                ));
+    }
+
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiErrorResponse> handleUnreadable(
             HttpMessageNotReadableException ex,
@@ -112,7 +139,7 @@ public class GitHubRepositoryController {
                 .body(ApiErrorResponse.of(
                         HttpStatus.CONFLICT.value(),
                         HttpStatus.CONFLICT.getReasonPhrase(),
-                        "A GitHub repository is already saved for this account.",
+                        "A GitHub repository is already configured for this track.",
                         request.getRequestURI()
                 ));
     }

@@ -10,11 +10,11 @@ import java.util.UUID;
 
 @Entity
 @Table(
-        name = "github_repositories",
+        name = "user_track_repositories",
         uniqueConstraints = {
                 @UniqueConstraint(
-                        name = "uq_github_repositories_github_account",
-                        columnNames = "github_account_id"
+                        name = "uq_user_track_repositories_user_track",
+                        columnNames = {"user_id", "track_id"}
                 )
         }
 )
@@ -27,9 +27,13 @@ public class GitHubRepository {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "github_account_id", nullable = false)
-    private GitHubAccount githubAccount;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id", nullable = false)
+    private User user;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "track_id", nullable = false)
+    private Track track;
 
     @Column(name = "repo_url", nullable = false, length = 500)
     private String repoUrl;

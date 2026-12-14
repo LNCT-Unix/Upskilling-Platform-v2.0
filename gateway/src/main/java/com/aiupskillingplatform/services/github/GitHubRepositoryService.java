@@ -2,11 +2,11 @@ package com.aiupskillingplatform.services.github;
 
 import com.aiupskillingplatform.dto.github.GitHubRepositoryRequestDTO;
 import com.aiupskillingplatform.dto.github.GitHubRepositoryResponseDTO;
-import com.aiupskillingplatform.entities.GitHubAccount;
 import com.aiupskillingplatform.entities.GitHubRepository;
+import com.aiupskillingplatform.entities.Track;
 import com.aiupskillingplatform.entities.User;
-import com.aiupskillingplatform.repositories.GitHubAccountRepository;
 import com.aiupskillingplatform.repositories.GitHubRepositoryRepository;
+import com.aiupskillingplatform.repositories.TrackRepository;
 import com.aiupskillingplatform.repositories.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -18,7 +18,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.net.URI;
 import java.time.Instant;
+import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 @Service
@@ -32,7 +34,7 @@ public class GitHubRepositoryService {
             Pattern.compile("^[A-Za-z0-9._-]{1,100}$");
 
     private final GitHubRepositoryRepository gitHubRepositoryRepository;
-    private final GitHubAccountRepository gitHubAccountRepository;
+    private final TrackRepository trackRepository;
     private final UserRepository userRepository;
 
     @Transactional
@@ -40,19 +42,22 @@ public class GitHubRepositoryService {
             GitHubRepositoryRequestDTO request,
             Authentication authentication
     ) {
-        GitHubAccount githubAccount = getConnectedGitHubAccount(authentication);
+        User user = getAuthenticatedUser(authentication);
+        Track track = resolveTrack(request.track());
 
-        if (gitHubRepositoryRepository.existsByGithubAccountId(githubAccount.getId())) {
+        if (gitHubRepositoryRepository.existsByUserIdAndTrackId(user.getId(), track.getId())) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "A GitHub repository is already saved for this account. Use PUT /api/github/repository to update it."
+                    "A GitHub repository is already configured for track '" + track.getSlug()
+                            + "'. Use PUT /api/github/repository to update it."
             );
         }
 
         ParsedGitHubUrl parsed = parseAndValidateUrl(request.repoUrl());
 
         GitHubRepository repository = new GitHubRepository();
-        repository.setGithubAccount(githubAccount);
+        repository.setUser(user);
+        repository.setTrack(track);
         repository.setRepoUrl(parsed.canonicalUrl());
         repository.setOwner(parsed.owner());
         repository.setRepoName(parsed.repoName());
@@ -62,16 +67,26 @@ public class GitHubRepositoryService {
     }
 
     @Transactional(readOnly = true)
-    public GitHubRepositoryResponseDTO getRepository(Authentication authentication) {
-        GitHubAccount githubAccount = getConnectedGitHubAccount(authentication);
+    public GitHubRepositoryResponseDTO getRepository(String trackIdentifier, Authentication authentication) {
+        User user = getAuthenticatedUser(authentication);
+        Track track = resolveTrack(trackIdentifier);
 
-        GitHubRepository repository = gitHubRepositoryRepository.findByGithubAccountId(githubAccount.getId())
+        GitHubRepository repository = gitHubRepositoryRepository.findByUserIdAndTrackId(user.getId(), track.getId())
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
-                        "No GitHub repository found for this account."
+                        "No GitHub repository configured for track '" + track.getSlug() + "'."
                 ));
 
         return toResponseDTO(repository);
+    }
+
+    @Transactional(readOnly = true)
+    public List<GitHubRepositoryResponseDTO> getAllRepositories(Authentication authentication) {
+        User user = getAuthenticatedUser(authentication);
+        return gitHubRepositoryRepository.findAllByUserIdOrderByCreatedAtDesc(user.getId())
+                .stream()
+                .map(this::toResponseDTO)
+                .toList();
     }
 
     @Transactional
@@ -79,12 +94,14 @@ public class GitHubRepositoryService {
             GitHubRepositoryRequestDTO request,
             Authentication authentication
     ) {
-        GitHubAccount githubAccount = getConnectedGitHubAccount(authentication);
+        User user = getAuthenticatedUser(authentication);
+        Track track = resolveTrack(request.track());
 
-        GitHubRepository repository = gitHubRepositoryRepository.findByGithubAccountId(githubAccount.getId())
+        GitHubRepository repository = gitHubRepositoryRepository.findByUserIdAndTrackId(user.getId(), track.getId())
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
-                        "No GitHub repository found to update. Use POST /api/github/repository to add one first."
+                        "No GitHub repository found for track '" + track.getSlug()
+                                + "'. Use POST /api/github/repository to add one first."
                 ));
 
         ParsedGitHubUrl parsed = parseAndValidateUrl(request.repoUrl());
@@ -99,25 +116,17 @@ public class GitHubRepositoryService {
     }
 
     @Transactional
-    public void deleteRepository(Authentication authentication) {
-        GitHubAccount githubAccount = getConnectedGitHubAccount(authentication);
+    public void deleteRepository(String trackIdentifier, Authentication authentication) {
+        User user = getAuthenticatedUser(authentication);
+        Track track = resolveTrack(trackIdentifier);
 
-        GitHubRepository repository = gitHubRepositoryRepository.findByGithubAccountId(githubAccount.getId())
+        GitHubRepository repository = gitHubRepositoryRepository.findByUserIdAndTrackId(user.getId(), track.getId())
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
-                        "No GitHub repository found to delete."
+                        "No GitHub repository found for track '" + track.getSlug() + "'."
                 ));
 
         gitHubRepositoryRepository.delete(repository);
-    }
-
-    private GitHubAccount getConnectedGitHubAccount(Authentication authentication) {
-        User user = getAuthenticatedUser(authentication);
-        return gitHubAccountRepository.findByUserId(user.getId())
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.BAD_REQUEST,
-                        "GitHub account is not connected. Please connect your GitHub account first."
-                ));
     }
 
     private User getAuthenticatedUser(Authentication authentication) {
@@ -129,6 +138,22 @@ public class GitHubRepositoryService {
 
         return userRepository.findByEmail(authentication.getName())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authenticated user not found"));
+    }
+
+    private Track resolveTrack(String trackIdentifier) {
+        if (trackIdentifier == null || trackIdentifier.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Track is required");
+        }
+
+        String trimmed = trackIdentifier.trim();
+        try {
+            UUID trackId = UUID.fromString(trimmed);
+            return trackRepository.findByIdAndActiveTrue(trackId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Track not found: " + trimmed));
+        } catch (IllegalArgumentException ignored) {
+            return trackRepository.findBySlugAndActiveTrue(trimmed)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Track not found: " + trimmed));
+        }
     }
 
     private ParsedGitHubUrl parseAndValidateUrl(String rawUrl) {
@@ -207,8 +232,10 @@ public class GitHubRepositoryService {
     private GitHubRepositoryResponseDTO toResponseDTO(GitHubRepository repository) {
         return new GitHubRepositoryResponseDTO(
                 repository.getId(),
-                repository.getGithubAccount().getId(),
-                repository.getGithubAccount().getUsername(),
+                repository.getUser().getId(),
+                repository.getTrack().getId(),
+                repository.getTrack().getSlug(),
+                repository.getTrack().getName(),
                 repository.getRepoUrl(),
                 repository.getOwner(),
                 repository.getRepoName(),

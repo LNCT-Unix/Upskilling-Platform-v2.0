@@ -5,8 +5,10 @@ import java.util.UUID;
 
 public record GitHubRepositoryResponseDTO(
         UUID id,
-        UUID githubAccountId,
-        String githubUsername,
+        UUID userId,
+        UUID trackId,
+        String trackSlug,
+        String trackName,
         String repoUrl,
         String owner,
         String repoName,
