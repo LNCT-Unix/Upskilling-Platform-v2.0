@@ -1,0 +1,201 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "Revision Roadmap Service API",
+    "description": "Generates AI-adapted revision roadmaps when a milestone is failed and manages checklist progress.",
+    "version": "1.0.0"
+  },
+  "host": "localhost:3000",
+  "basePath": "/",
+  "schemes": [
+    "http"
+  ],
+  "securityDefinitions": {
+    "InternalSecretAuth": {
+      "type": "apiKey",
+      "in": "header",
+      "name": "x-internal-secret",
+      "description": "Shared internal secret matching INTERNAL_API_KEY in .env"
+    }
+  },
+  "paths": {
+    "/": {
+      "get": {
+        "description": "",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/roadmaps/milestone-failed": {
+      "post": {
+        "description": "",
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "userId": {
+                  "example": "any"
+                },
+                "skillId": {
+                  "example": "any"
+                },
+                "skillSlug": {
+                  "example": "any"
+                },
+                "skillName": {
+                  "example": "any"
+                },
+                "attemptId": {
+                  "example": "any"
+                },
+                "requestId": {
+                  "example": "any"
+                },
+                "score": {
+                  "example": "any"
+                },
+                "totalQuestions": {
+                  "example": "any"
+                },
+                "wrongQuestions": {
+                  "example": "any"
+                },
+                "existingTopics": {
+                  "example": "any"
+                },
+                "existingResourceUrls": {
+                  "example": "any"
+                }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "500": {
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "description": "Bad Gateway"
+          }
+        }
+      }
+    },
+    "/api/roadmaps/adaptations/me": {
+      "get": {
+        "description": "",
+        "parameters": [
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "type": "string"
+          },
+          {
+            "name": "includeArchived",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "skillSlug",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "skillId",
+            "in": "query",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "500": {
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
+    "/api/roadmaps/adaptations/{adaptationId}/checklist": {
+      "patch": {
+        "description": "",
+        "parameters": [
+          {
+            "name": "adaptationId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "itemId": {
+                  "example": "any"
+                },
+                "completed": {
+                  "example": "any"
+                }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "500": {
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    }
+  },
+  "security": [
+    {
+      "InternalSecretAuth": []
+    }
+  ]
+}

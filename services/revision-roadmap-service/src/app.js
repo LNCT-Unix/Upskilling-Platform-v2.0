@@ -2,6 +2,11 @@ const express = require("express");
 const cors = require("cors");
 require("dotenv").config();
 const verifyInternalAuth = require("./middlewares/verifyInternalAuth.js");
+const swaggerUi = require('swagger-ui-express');
+const swaggerDocument = require('./config/swagger-output.json');
+
+
+
 
 
 const app = express();
@@ -19,6 +24,9 @@ app.use((req, res, next) => {
   });
   next();
 });
+
+app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));
+
 app.use("/api", verifyInternalAuth);
 
 app.get("/", (req, res) => {
