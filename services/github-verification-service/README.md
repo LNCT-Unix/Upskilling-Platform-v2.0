@@ -1,85 +1,114 @@
 # GitHub Verification Service
 
-Microservice for verifying user-submitted public GitHub repositories, generating **3 code-grounded verification questions** using  LLM, and evaluating the user's submitted answers.
+Microservice for verifying user-submitted public GitHub repositories, generating **3 code-grounded verification questions** using Google Gemini, evaluating user answers, and publishing verification completion events to **Kafka** for the Spring Boot Gateway.
 
 ---
 
-## High-Level Flow
+## Architecture & Spring Boot Integration Overview
 
 ```text
-Spring Boot Backend
-  │
-  ├─► 1. POST /api/verify/start (repoUrl, topicOrMilestone, userId)
-  │       ├── Parse GitHub URL & fetch public repo snapshot (Octokit)
-  │       ├── Validate code relevance & generate 3 questions (Gemini LLM)
-  │       ├── Save VerificationSession in MongoDB
-  │       └── Return sessionId, status, verification summary, & 3 sanitized questions
-  │
-  └─► 2. POST /api/verify/:sessionId/submit (userAnswers[3])
-          ├── Load VerificationSession from MongoDB
-          ├── Grade user answers against expected answers & rubrics (Gemini LLM)
-          ├── Update session status (PASSED / FAILED) in MongoDB
-          └── Return evaluation (passed, score, feedback)
+Browser ──HTTP──▶ Spring Boot Gateway
+                     │
+                     ├─ 1. HTTP POST /api/verify/start (x-internal-secret)
+                     │        └─▶ Fetch repo (Octokit) + Gemini code check + 3 questions
+                     │        └─▶ Save VerificationSession (MongoDB) -> return questions
+                     │
+                     ├─ 2. HTTP POST /api/verify/:sessionId/submit (x-internal-secret)
+                     │        └─▶ Grade answers (Gemini) -> update MongoDB (PASSED / FAILED)
+                     │        └─▶ Publish Kafka event -> [github.verification.completed]
+                     │        └─▶ Return evaluation to Gateway/Browser immediately
+                     │
+                     └─ 3. Kafka @KafkaListener (topic: github.verification.completed)
+                              └─▶ Unlock skill / update milestone status in PostgreSQL
 ```
 
 ---
 
 ## Tech Stack
 
-- **Runtime:** Node.js (ES Modules — `"type": "module"` in `package.json`, always use `import`/`export` with `.js` extensions on relative imports)
+- **Runtime:** Node.js (ES Modules — `"type": "module"` in `package.json`)
 - **Framework:** Express 5
-- **Database:** MongoDB + Mongoose
+- **Database:** MongoDB + Mongoose (`verificationsessions` collection)
 - **GitHub API:** `@octokit/rest`
-- **LLM:** 
+- **LLM:** Google Gemini (`@google/genai`)
+- **Messaging:** Apache Kafka (`kafkajs`)
+- **API Docs:** OpenAPI 3.0 (`swagger-jsdoc` + `swagger-ui-express`)
 
 ---
 
-## Project Structure & Current Status
+## Project Structure
 
-### Already Implemented
-| File | Responsibility |
-| --- | --- |
-| `src/config/db.js` | Connects to MongoDB using `MONGODB_URI`. |
-| `src/models/VerificationSession.js` | Mongoose schema for sessions, questions, answers, and evaluation. |
-| `src/middlewares/verifyInternalAuth.js` | Validates `x-internal-secret` header against `INTERNAL_API_KEY`. |
-| `src/middlewares/verifyGithubWebhook.js` | Signature verification middleware (for future GitHub push webhooks). |
-| `src/utils/parseGithubUrl.js` | Parses `https://github.com/owner/repo` or `owner/repo` into `{ owner, repo }`. |
-| `src/services/githubService.js` | `fetchRepoSnapshot` (scans repo tree, ignores `node_modules`/lockfiles/assets, caps at 10 files & 20,000 chars) and `fetchCommitDiff`. |
-
-### Remaining Work (To Be Implemented)
-1. **`src/services/githubService.js`** — Add a wrapper `fetchPublicRepoForVerification({ repoUrl, branch, token })` that uses `parseGithubUrl`, resolves `default_branch` (`octokit.rest.repos.get`), fetches `commitSha` (`octokit.rest.repos.getBranch`), and calls `fetchRepoSnapshot`.
-2. **`src/services/aiService.js`** — Implement Gemini calls with Structured Outputs (`responseMimeType: "application/json"` + `responseJsonSchema`):
-   - `verifyRepoAndGenerateQuestions({ files, topicOrMilestone, repositoryFullName })`
-   - `evaluateAnswers({ questions, userAnswers })`
-3. **`src/controllers/verificationController.js`** — Implement `startVerification` and `submitAnswers`.
-4. **`src/routes/verificationRoutes.js`** — Define `POST /start` and `POST /:sessionId/submit`.
-5. **`src/app.js`** — Initialize `dotenv/config`, `cors()`, `express.json()`, mount `verifyInternalAuth` on `/api`, mount `/api/verify`, and start the server after `connectDB()`.
-
----
-
-## Environment Variables (`.env`)
-
-Create/update `services/github-verification-service/.env`:
-
-```env
-PORT=4000
-MONGODB_URI=mongodb://localhost:27017/upskilling_github_verification
-INTERNAL_API_KEY=your_shared_internal_secret
-GEMINI_API_KEY=your_gemini_api_key
-GEMINI_MODEL=gemini-3-flash-preview
-
-# Optional: increases GitHub API rate limit from 60/hr to 5,000/hr
-GITHUB_TOKEN=
-
-# Optional (for future webhook support)
-GITHUB_WEBHOOK_SECRET=
+```text
+github-verification-service/
+├── src/
+│   ├── app.js                               # Express setup, Swagger, /api internal auth, DB + Kafka startup
+│   ├── config/
+│   │   ├── db.js                            # MongoDB connection
+│   │   └── swagger.js                       # OpenAPI 3.0 spec builder (scans src/routes/*.js)
+│   ├── controllers/
+│   │   └── verificationController.js        # startVerification, submitAnswers + Kafka emit
+│   ├── kafka/
+│   │   ├── client.js                        # Shared KafkaJS client
+│   │   ├── producer.js                      # connectProducer, publishEvent, disconnectProducer
+│   │   └── topics.js                        # Topic constants
+│   ├── middlewares/
+│   │   ├── verifyInternalAuth.js            # Timing-safe x-internal-secret check
+│   │   └── verifyGithubWebhook.js           # HMAC-SHA256 signature verification (for future webhooks)
+│   ├── models/
+│   │   └── VerificationSession.js           # Mongoose schema for sessions, questions & evaluations
+│   ├── routes/
+│   │   └── verificationRoutes.js            # POST /start, POST /:sessionId/submit (+ @openapi JSDoc)
+│   ├── services/
+│   │   ├── aiService.js                     # Gemini code verification, question gen & answer grading
+│   │   └── githubService.js                 # Octokit snapshot fetcher (max 10 files / 20,000 chars)
+│   └── utils/
+│       └── parseGithubUrl.js                # Parses https://github.com/owner/repo or owner/repo
+├── .env.example
+└── package.json
 ```
 
 ---
 
-## API Contract (Spring Boot <-> Verification Service)
+## Environment Variables
 
-All `/api/*` endpoints require the internal auth header checked by `verifyInternalAuth.js`:
+Copy `.env.example` to `.env` and fill in your values:
+
+```env
+PORT=3002
+INTERNAL_API_KEY=your_shared_internal_secret
+GITHUB_WEBHOOK_SECRET=your_github_webhook_secret
+MONGODB_URI=mongodb://localhost:27017/upskilling_github_verification
+GEMINI_API_KEY=your_gemini_api_key
+GEMINI_MODEL=gemini-3-flash-preview
+GITHUB_TOKEN=
+KAFKA_BROKERS=localhost:9092
+KAFKA_CLIENT_ID=github-verification-service
+KAFKAJS_NO_PARTITIONER_WARNING=1
+```
+
+---
+
+## Running Locally
+
+```bash
+# 1. Start Kafka + Redis from the repository root
+docker compose up -d
+
+# 2. Start github-verification-service
+cd services/github-verification-service
+npm install
+npm run dev
+```
+
+- **Health Check:** `GET http://localhost:3002/` → `{ "status": "ok", "service": "github-verification-service" }`
+- **Swagger UI:** `http://localhost:3002/api-docs`
+- **Raw OpenAPI JSON:** `http://localhost:3002/api-docs.json`
+
+---
+
+## HTTP API Contract (Spring Boot → Verification Service)
+
+All `/api/verify/*` routes require the internal auth header checked by `verifyInternalAuth.js` (always inject `userId` on the Spring Boot side from the authenticated JWT—never trust a `userId` from the browser):
 
 ```http
 x-internal-secret: <INTERNAL_API_KEY>
@@ -92,16 +121,15 @@ Content-Type: application/json
 **Request Body:**
 ```json
 {
-  "userId": "user-123",
-  "repoUrl": "https://github.com/owner/public-repo",
-  "branch": "main",
-  "topicOrMilestone": "Spring Boot REST API"
+  "userId": "e7c2e0b1-4f32-4d2a-92b1-52643a60a7d9",
+  "repoUrl": "https://github.com/developit/mitt",
+  "topicOrMilestone": "TypeScript event emitter"
 }
 ```
 - `userId` and `repoUrl` are **required**.
-- `branch` is optional (defaults to the repository's `default_branch`).
+- `topicOrMilestone` is optional (recommended for better relevance checks).
 
-**Response (`201 Created` or `200 OK`):**
+**Response (`201 Created`):**
 ```json
 {
   "success": true,
@@ -110,55 +138,43 @@ Content-Type: application/json
   "verification": {
     "passedCodeCheck": true,
     "confidence": 0.92,
-    "summary": "Repository implements REST controllers and service layer matching the milestone.",
-    "detectedConcepts": ["REST API", "Express", "Middleware"]
+    "summary": "Repository implements typed event emitter handlers.",
+    "detectedConcepts": ["TypeScript", "EventEmitter", "Generics"]
   },
   "questions": [
     {
       "id": "q1",
-      "question": "In src/controllers/userController.js, what status code is returned when...",
+      "question": "In src/index.ts, what happens when...",
       "type": "mcq",
-      "options": ["200", "201", "400", "404"],
-      "referencedFile": "src/controllers/userController.js"
-    },
-    {
-      "id": "q2",
-      "question": "Why does src/middlewares/auth.js use timingSafeEqual instead of ===?",
-      "type": "short_answer",
-      "options": [],
-      "referencedFile": "src/middlewares/auth.js"
-    },
-    {
-      "id": "q3",
-      "question": "How is database connection failure handled in src/config/db.js?",
-      "type": "short_answer",
-      "options": [],
-      "referencedFile": "src/config/db.js"
+      "options": ["Option A", "Option B", "Option C", "Option D"],
+      "referencedFile": "src/index.ts"
     }
   ]
 }
 ```
-> **Security Note:** Never return `expectedAnswer` or `rubric` in the `/start` response. Keep them stored only in MongoDB for grading in `/submit`.
+- If code verification fails (`passedCodeCheck: false`), `status` is `"CODE_REJECTED"` and `questions` is `[]`.
+- `expectedAnswer` and `rubric` are stripped and stored only in MongoDB.
 
-If the LLM determines the repository does not contain valid/relevant code (`passedCodeCheck: false`), save the session with `status: "CODE_REJECTED"` and `questions: []`.
+**Error Codes:** `400` (missing/invalid input or no readable code files), `401` (invalid `x-internal-secret`), `500`/`502`.
 
 ---
 
-### 2. Submit & Verify User Answers
+### 2. Submit & Evaluate User Answers
 `POST /api/verify/:sessionId/submit`
 
 **Request Body:**
 ```json
 {
-  "userId": "user-123",
+  "userId": "e7c2e0b1-4f32-4d2a-92b1-52643a60a7d9",
   "userAnswers": [
-    "201",
-    "To prevent timing attacks when comparing secret tokens.",
-    "It throws an error if MONGODB_URI is missing and rejects the promise."
+    "Answer to question 1",
+    "Answer to question 2",
+    "Answer to question 3"
   ]
 }
 ```
-- `userId` is **required** and must match the `userId` that started the session (`403` otherwise).
+- `userId` is **required** and must match the session owner (`403 Forbidden` otherwise).
+- `userAnswers` must match `session.questions.length` (`3`), and session must be in `PENDING_QUIZ` (`400 Bad Request` otherwise).
 
 **Response (`200 OK`):**
 ```json
@@ -170,26 +186,75 @@ If the LLM determines the repository does not contain valid/relevant code (`pass
     "passed": true,
     "score": 85,
     "feedback": [
-      "Correct: 201 is returned upon resource creation.",
-      "Correct: timingSafeEqual prevents timing side-channel attacks.",
-      "Mostly correct: also note how app startup exits if connectDB() rejects."
+      "Correct explanation for q1.",
+      "Correct explanation for q2.",
+      "Good summary for q3."
     ]
   }
 }
 ```
 
 ### Session Status Lifecycle (`VerificationSession.js`)
-- `CODE_REJECTED`: Repo code did not pass the initial relevance/quality check.
-- `PENDING_QUIZ`: 3 questions generated; waiting for user answers.
-- `PASSED`: User answers evaluated and passed (e.g. `score >= 70`).
+- `CODE_REJECTED`: Repository code did not pass the initial relevance check.
+- `PENDING_QUIZ`: 3 questions generated; awaiting user answers.
+- `PASSED`: User answers evaluated and passed.
 - `FAILED`: User answers evaluated and did not pass.
 
 ---
 
-## Running Locally
+## Kafka Event Contract (Verification Service → Spring Boot)
 
-```bash
-cd services/github-verification-service
-npm install
-npm run dev
+Whenever `POST /api/verify/:sessionId/submit` saves an evaluation (`PASSED` or `FAILED`), `github-verification-service` publishes a domain event to Kafka.
+
+| Setting | Value |
+| :--- | :--- |
+| **Topic** | `github.verification.completed` |
+| **Kafka Message Key** | `userId` (preserves per-user ordering across partitions) |
+| **Payload Format** | JSON string (envelope below) |
+| **Correlation ID** | `sessionId` (MongoDB `VerificationSession._id`) |
+
+### Event Payload Schema
+```json
+{
+  "eventId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+  "eventType": "github.verification.completed",
+  "version": 1,
+  "occurredAt": "2026-12-16T06:20:00.000Z",
+  "correlationId": "67a1b2c3d4e5f67890123456",
+  "payload": {
+    "sessionId": "67a1b2c3d4e5f67890123456",
+    "userId": "e7c2e0b1-4f32-4d2a-92b1-52643a60a7d9",
+    "repositoryFullName": "developit/mitt",
+    "branch": "main",
+    "commitSha": "abc1234def5678...",
+    "topicOrMilestone": "TypeScript event emitter",
+    "status": "PASSED",
+    "evaluation": {
+      "passed": true,
+      "score": 85,
+      "feedback": ["..."]
+    }
+  }
+}
 ```
+
+### Spring Boot (`gateway`) Integration Notes
+1. **Kafka Config (`application.properties`):**
+   ```properties
+   spring.kafka.bootstrap-servers=${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+   spring.kafka.consumer.group-id=gateway-group
+   spring.kafka.consumer.auto-offset-reset=earliest
+   spring.kafka.consumer.key-deserializer=org.apache.kafka.common.serialization.StringDeserializer
+   spring.kafka.consumer.value-deserializer=org.apache.kafka.common.serialization.StringDeserializer
+   ```
+2. **Consume with `@KafkaListener`:**
+   Use `StringDeserializer` + Jackson `ObjectMapper` (avoids Spring `__TypeId__` header mismatches with Node.js):
+   ```java
+   @KafkaListener(topics = "github.verification.completed", groupId = "gateway-group")
+   public void onGithubVerificationCompleted(String rawMessage) {
+       // 1. Parse envelope JSON -> extract payload (sessionId, userId, status, evaluation)
+       // 2. Make handler idempotent by sessionId / eventId before updating PostgreSQL
+       // 3. If status == "PASSED", mark milestone/repo verified or unlock skill in PostgreSQL
+   }
+   ```
+3. **Resilience:** `github-verification-service` saves to MongoDB *before* publishing to Kafka. If Kafka is momentarily unreachable, the HTTP response still returns `200 OK` and logs the Kafka publish error.

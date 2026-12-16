@@ -1,6 +1,10 @@
-# Roadmap Service (`roadmap-service`)
+# Revision Roadmap Service (`revision-roadmap-service`)
 
-Internal Node.js (Express + Mongoose + Google Gemini) microservice for the Upskilling Platform. Because the main learning roadmap is static in PostgreSQL, `roadmap-service` adapts dynamically when a learner fails a skill milestone test—generating a focused recovery plan with study topics, alternative conceptual resources, and a trackable checklist stored in MongoDB.
+Internal Node.js (Express + Mongoose + Google Gemini + Kafka) microservice for the Upskilling Platform. Because the main learning roadmap is static in PostgreSQL, `revision-roadmap-service` adapts dynamically when a learner fails a skill milestone test—generating a focused recovery plan with study topics, alternative conceptual resources, and a trackable checklist stored in MongoDB.
+
+It supports both:
+- **Asynchronous Kafka integration** (recommended for milestone failure generation: `roadmap.revision.requested` → `roadmap.revision.completed`)
+- **Synchronous HTTP API** (for reading active adaptations, toggling checklist items, or direct HTTP fallback)
 
 ---
 
@@ -9,19 +13,28 @@ Internal Node.js (Express + Mongoose + Google Gemini) microservice for the Upski
 - **Framework:** Express 5
 - **Database:** MongoDB via Mongoose (`milestone_adaptations` collection)
 - **AI:** Google Gemini via `@google/genai` (structured JSON output)
+- **Messaging:** Apache Kafka via `kafkajs`
+- **API Docs:** Swagger UI (`swagger-ui-express` + `swagger-output.json`)
 
 ---
 
 ## Project Structure
 
 ```text
-roadmap-service/
+revision-roadmap-service/
 ├── src/
-│   ├── app.js                                # Express app, global /api auth, route mounting, DB startup
+│   ├── app.js                                # Express app, Swagger UI, /api auth, DB & Kafka lifecycle
 │   ├── config/
-│   │   └── db.js                             # MongoDB connection helper
+│   │   ├── db.js                             # MongoDB connection helper
+│   │   ├── swagger.js                        # swagger-autogen script to regenerate swagger-output.json
+│   │   └── swagger-output.json               # Pre-generated Swagger 2.0 spec served at /api-docs
 │   ├── controllers/
 │   │   └── roadmapController.js              # handleMilestoneFailure, getMilestoneAdaptations, updateAdaptationChecklist
+│   ├── kafka/
+│   │   ├── client.js                         # Shared KafkaJS client
+│   │   ├── consumer.js                       # Consumes roadmap.revision.requested, emits completed / DLT
+│   │   ├── producer.js                       # Shared Kafka producer & standard event envelope
+│   │   └── topics.js                         # Kafka topic name constants
 │   ├── middlewares/
 │   │   ├── verifyInternalAuth.js             # Timing-safe x-internal-secret check
 │   │   └── validateRoadmapRequest.js         # Request validation & requireUserId middleware
@@ -29,63 +42,71 @@ roadmap-service/
 │   │   └── MilestoneAdaptation.js            # Versioned failed-milestone topics, alternative resources & checklist
 │   ├── routes/
 │   │   └── roadmapRoutes.js                  # /api/roadmaps/* routes
-│   ├── services/
-│   │   └── aiService.js                      # Gemini prompt/schema, URL & checklist sanitization, archiving
-│   └── webhooks/
-│       ├── github.routes.js                  # POST /api/webhooks/github (raw JSON, public webhook mount)
-│       ├── github.controller.js              # Logs GitHub x-github-event & push metadata
-│       └── github.service.js                 # Placeholder for webhook domain logic
-├── test/
-│   └── milestoneAdaptation.test.js           # Unit tests (node --test)
-├── documentation.md                          # Spring Boot Team Integration Guide (API Contract)
-├── package.json
-└── .env
+│   └── services/
+│       ├── adaptationService.js              # Shared idempotent adaptation lookup/creation (HTTP + Kafka)
+│       └── aiService.js                      # Gemini prompt/schema, URL & checklist sanitization, archiving
+├── .env.example
+├── documentation.md                          # Spring Boot Team Integration Guide (HTTP + Kafka Contract)
+└── package.json
 ```
 
 ---
 
-## Environment Variables (`.env`)
+## Environment Variables
+
+Copy `.env.example` to `.env` and fill in your values:
 
 ```env
 PORT=3000
+INTERNAL_API_KEY=your_shared_internal_secret
 MONGODB_URI=mongodb://localhost:27017/upskilling_roadmaps
 GEMINI_API_KEY=your_gemini_api_key
-GEMINI_MODEL=gemini-2.5-flash
-INTERNAL_API_KEY=your_shared_internal_secret
+GEMINI_MODEL=gemini-3.8-flash
+PROMPT_VERSION=roadmap-v1
+KAFKA_BROKERS=localhost:9092
+KAFKA_CLIENT_ID=revision-roadmap-service
+KAFKA_GROUP_ID=revision-roadmap-group
+KAFKAJS_NO_PARTITIONER_WARNING=1
 ```
 
 ---
 
-## Running Locally & Testing
+## Running Locally
 
 ```bash
+# 1. Start Kafka + Redis from the repository root
+docker compose up -d
+
+# 2. Start revision-roadmap-service
+cd services/revision-roadmap-service
 npm install
 npm run dev                         # development with nodemon
 # or
 npm start                           # production
-
-node --test test/milestoneAdaptation.test.js   # run unit tests
 ```
+
+- **Health Check:** `GET http://localhost:3000/` → `"Hello World"`
+- **Swagger UI:** `http://localhost:3000/api-docs`
+- **Kafka UI:** `http://localhost:8085`
 
 ---
 
-## API Endpoints
+## Interfaces Overview
 
-### Internal Roadmap Adaptation Endpoints (`/api/roadmaps`)
+### Kafka Topics
+| Topic | Direction | Purpose |
+| :--- | :--- | :--- |
+| `roadmap.revision.requested` | Consumed | Triggers AI revision roadmap generation on milestone failure (idempotent on `requestId` / `attemptId`). |
+| `roadmap.revision.completed` | Produced | Emitted when a new adaptation is created (`userId`, `adaptationId`, `skillSlug`). |
+| `roadmap.revision.requested.dlt` | Produced | Dead-letter topic for malformed JSON, validation errors, or failed processing. |
 
+### HTTP Endpoints (`/api/roadmaps`)
 All `/api/roadmaps/*` routes require `x-internal-secret: <INTERNAL_API_KEY>`.
 
 | Method | Path | Purpose |
 | :--- | :--- | :--- |
-| `POST` | `/api/roadmaps/milestone-failed` | Generate a focused study plan, alternative conceptual resources, and checklist when a learner fails a milestone test (idempotent on `requestId` / `attemptId`). |
+| `POST` | `/api/roadmaps/milestone-failed` | Synchronous HTTP endpoint to generate/reuse a milestone adaptation. |
 | `GET` | `/api/roadmaps/adaptations/me` | Fetch the latest `ACTIVE` adaptation for `skillSlug`/`skillId`, or all `ACTIVE` adaptations for `userId`. |
 | `PATCH` | `/api/roadmaps/adaptations/:adaptationId/checklist` | Toggle a checklist item (`completed: true/false`) and recalculate `percentComplete`. |
 
-### Public Health & Webhook Endpoints
-
-| Method | Path | Auth | Purpose |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/` | Public | Service health check (`"Hello World"`). |
-| `POST` | `/api/webhooks/github` | Public (raw JSON) | Mounted before `verifyInternalAuth`; parses raw `application/json`, logs `x-github-event` and `push` details (`repository.full_name`, `ref`, `commits.length`), and returns `200`. |
-
-For full request/response schemas, sample payloads, and Spring Boot integration rules, see [documentation.md](./documentation.md).
+For full HTTP schemas, Kafka event contracts, and Spring Boot integration instructions, see [documentation.md](./documentation.md).

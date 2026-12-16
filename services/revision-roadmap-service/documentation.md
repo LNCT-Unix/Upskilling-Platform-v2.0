@@ -12,7 +12,9 @@ This document is the integration contract between the **Spring Boot Gateway (`ga
 | :--- | :--- |
 | **React Frontend** | Never calls `roadmap-service` directly. Calls Spring Boot with the user's JWT. |
 | **Spring Boot (`gateway`)** | Authenticates the user (JWT), grades milestone attempts (`milestone_attempts`, `milestone_attempt_questions`, `questions`) in PostgreSQL, collects wrong questions + existing static topics/resource URLs for that skill, calls `roadmap-service` with `x-internal-secret`, and proxies adaptation read/checklist calls. |
-| **Node.js (`roadmap-service`)** | Verifies `x-internal-secret`, calls Google Gemini (`@google/genai`) with structured JSON output, validates HTTPS URLs & filters out already-seen URLs, stores versioned adaptations (`ACTIVE` / `ARCHIVED`) in MongoDB (`milestone_adaptations` collection), and updates checklist progress. |
+| **Node.js (`revision-roadmap-service`)** | Consumes `roadmap.revision.requested` from Kafka (or handles `POST /api/roadmaps/milestone-failed` over HTTP with `x-internal-secret`), calls Google Gemini (`@google/genai`) with structured JSON output, validates HTTPS URLs & filters out already-seen URLs, stores versioned adaptations (`ACTIVE` / `ARCHIVED`) in MongoDB (`milestone_adaptations` collection), emits `roadmap.revision.completed`, and serves adaptation read/checklist APIs. |
+
+* **Swagger UI (HTTP inspection):** `http://localhost:3000/api-docs`
 
 ---
 
@@ -392,3 +394,102 @@ All `4xx` and `5xx` errors follow this shape:
 3. **Non-blocking / Failure Isolation:** If `roadmap-service` returns `502` or times out, log the warning and still return the graded `SubmitMilestoneResponse` (`passed = false`) so the user's test submission in PostgreSQL is never rolled back.
 4. **Idempotency:** Always pass `attemptId` (and/or a deterministic `requestId`); repeated calls for the same failed attempt return `200 OK` with the saved MongoDB document without invoking Gemini again.
 5. **Environment Config:** Ensure `gateway` (`roadmap.service.internal-secret`) and `roadmap-service` (`INTERNAL_API_KEY`) use the exact same secret sent in `x-internal-secret`.
+
+---
+
+## 5. Kafka Asynchronous Integration (`gateway` ↔ `revision-roadmap-service`)
+
+To avoid blocking Spring Boot HTTP threads for up to 45–90s while Gemini generates a recovery plan, `revision-roadmap-service` listens for milestone failures on Kafka and emits a completion event when done.
+
+### 5.1 Topics
+
+These match `KafkaTopicConfig` in `gateway`:
+
+| Topic | Producer | Consumer | Key | Purpose |
+| :--- | :--- | :--- | :--- | :--- |
+| `roadmap.revision.requested` | Spring Boot `gateway` | `revision-roadmap-service` (`groupId: revision-roadmap-group`) | `userId` | Request generation of an AI recovery roadmap after a failed milestone. |
+| `roadmap.revision.completed` | `revision-roadmap-service` | Spring Boot `gateway` (`groupId: gateway-group`) | `userId` | Notifies `gateway` that a new adaptation was created and saved in MongoDB. |
+| `roadmap.revision.requested.dlt` | `revision-roadmap-service` | Ops / Dead-letter monitor | `userId` or `"invalid-json"` | Receives unparseable JSON, invalid payloads, or failed processing events without blocking the partition. |
+
+> **Partition Ordering:** Always set the Kafka message key to `userId` so events for the same learner land in the same partition in order.
+
+---
+
+### 5.2 Producing `roadmap.revision.requested` (from Spring Boot `gateway`)
+
+Send a JSON string using `KafkaTemplate<String, String>` (using `StringSerializer` + Jackson `ObjectMapper`, avoiding Spring `__TypeId__` header mismatches with Node.js).
+
+#### Recommended Event Envelope
+`revision-roadmap-service` accepts either the standard envelope below or a flat payload object:
+
+```json
+{
+  "eventId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+  "eventType": "roadmap.revision.requested",
+  "version": 1,
+  "occurredAt": "2026-12-16T06:00:00.000Z",
+  "correlationId": "attempt-9a1b2c3d-4e5f-6789-abcd-ef0123456789",
+  "payload": {
+    "userId": "e7c2e0b1-4f32-4d2a-92b1-52643a60a7d9",
+    "skillId": "44556677-8899-0011-2233-445566778899",
+    "skillSlug": "spring-framework-ioc",
+    "skillName": "Spring Framework and IoC",
+    "attemptId": "9a1b2c3d-4e5f-6789-abcd-ef0123456789",
+    "requestId": "req-milestone-fail-001",
+    "score": 4,
+    "totalQuestions": 8,
+    "wrongQuestions": [
+      {
+        "questionText": "What is the key difference between BeanFactory and ApplicationContext in Spring?",
+        "explanation": "ApplicationContext eagerly initializes singleton beans by default...",
+        "difficulty": "INTERMEDIATE",
+        "topicName": "ApplicationContext"
+      }
+    ],
+    "existingTopics": [
+      { "name": "IoC container", "points": ["Inversion of control", "container role"] }
+    ],
+    "existingResourceUrls": [
+      "https://docs.spring.io/spring-framework/reference/core/beans/introduction.html"
+    ]
+  }
+}
+```
+
+#### Consumer Validation & Idempotency Rules
+- **Required fields:** `payload.userId` and at least one of `skillSlug`, `skillName`, or `skillId` (otherwise the message is routed to `roadmap.revision.requested.dlt`).
+- **Idempotency:** `adaptationService.js` checks MongoDB for `(userId, requestId)` (falling back to `event.eventId` if `requestId` is omitted) and `(userId, attemptId)`. Duplicate deliveries reuse the existing adaptation, skip Gemini, and **do not** emit a duplicate `roadmap.revision.completed` event.
+
+---
+
+### 5.3 Consuming `roadmap.revision.completed` (in Spring Boot `gateway`)
+
+When a **new** adaptation is created, `revision-roadmap-service` publishes:
+
+```json
+{
+  "eventId": "5a9819b9-dc93-44f6-b135-2292258b3886",
+  "eventType": "roadmap.revision.completed",
+  "version": 1,
+  "occurredAt": "2026-12-16T06:00:15.000Z",
+  "correlationId": "attempt-9a1b2c3d-4e5f-6789-abcd-ef0123456789",
+  "payload": {
+    "userId": "e7c2e0b1-4f32-4d2a-92b1-52643a60a7d9",
+    "adaptationId": "6b222662d4dccd78d201c897",
+    "skillSlug": "spring-framework-ioc"
+  }
+}
+```
+
+#### Spring Boot Configuration (`application.properties`)
+```properties
+spring.kafka.bootstrap-servers=${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+spring.kafka.producer.key-serializer=org.apache.kafka.common.serialization.StringSerializer
+spring.kafka.producer.value-serializer=org.apache.kafka.common.serialization.StringSerializer
+spring.kafka.consumer.group-id=gateway-group
+spring.kafka.consumer.auto-offset-reset=earliest
+spring.kafka.consumer.key-deserializer=org.apache.kafka.common.serialization.StringDeserializer
+spring.kafka.consumer.value-deserializer=org.apache.kafka.common.serialization.StringDeserializer
+```
+
+Once `gateway` receives `roadmap.revision.completed` (or when the learner opens the roadmap page), `gateway` can fetch the full adaptation document via `GET /api/roadmaps/adaptations/me?userId=<uuid>&skillSlug=<slug>` and update checklist items via `PATCH /api/roadmaps/adaptations/:adaptationId/checklist`.
