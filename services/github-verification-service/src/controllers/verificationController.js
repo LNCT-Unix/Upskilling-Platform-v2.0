@@ -2,6 +2,8 @@ import VerificationSession from "../models/VerificationSession.js";
 import { fetchPublicRepoForVerification } from "../services/githubService.js";
 import { verifyRepoAndGenerateQuestions, evaluateAnswers } from "../services/aiService.js";
 import { parseGithubUrl } from "../utils/parseGithubUrl.js";
+import { publishEvent } from "../kafka/producer.js";
+import TOPICS from "../kafka/topics.js";
 /**
  * Starts a verification session: fetches the public repo, verifies task completion,
  * generates 3 questions via LLM, stores the session, and returns sanitized questions.
@@ -142,7 +144,28 @@ export async function submitAnswers(req, res) {
     session.evaluation = evaluation;
     session.status = evaluation.passed ? "PASSED" : "FAILED";
     await session.save();
-
+    try {
+      await publishEvent(
+        TOPICS.GITHUB_VERIFICATION_COMPLETED,
+        session.userId,
+        TOPICS.GITHUB_VERIFICATION_COMPLETED,
+        {
+          sessionId: session._id.toString(),
+          userId: session.userId,
+          repositoryFullName: session.repositoryFullName,
+          branch: session.branch,
+          commitSha: session.commitSha,
+          topicOrMilestone: session.topicOrMilestone,
+          status: session.status, // "PASSED" or "FAILED"
+          evaluation: session.evaluation,
+        },
+        session._id.toString() // correlationId
+      );
+      console.log(`[Kafka] Published ${TOPICS.GITHUB_VERIFICATION_COMPLETED} for session=${session._id}`);
+    } catch (kafkaErr) {
+      // MongoDB already saved the grade; don't fail the learner's HTTP response if Kafka briefly blips
+      console.error("[Kafka] Failed to publish verification event:", kafkaErr.message);
+    }
     return res.status(200).json({
       success: true,
       sessionId: session._id,

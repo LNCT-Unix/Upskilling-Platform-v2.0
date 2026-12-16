@@ -6,7 +6,7 @@ import verifyInternalAuth from "./middlewares/verifyInternalAuth.js";
 import verificationRoutes from "./routes/verificationRoutes.js";
 import swaggerUi from "swagger-ui-express";
 import swaggerSpec from "./config/swagger.js";
-
+import { connectProducer, disconnectProducer } from "./kafka/producer.js";
 const app = express();
 
 app.use(cors());
@@ -47,12 +47,23 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = process.env.PORT;
-
+//database conect ->kafka->port
 connectDB()
-  .then(() => {
-    app.listen(PORT, () => {
+  .then(async () => {
+    await connectProducer();
+
+    const server = app.listen(PORT, () => {
       console.log(`Server is running on http://localhost:${PORT}`);
     });
+
+    const shutdown = async () => {
+      console.log("Shutting down gracefully...");
+      await disconnectProducer();
+      server.close(() => process.exit(0));
+    };
+
+    process.on("SIGINT", shutdown);
+    process.on("SIGTERM", shutdown);
   })
   .catch((err) => {
     console.error("Failed to start server:", err.message);
