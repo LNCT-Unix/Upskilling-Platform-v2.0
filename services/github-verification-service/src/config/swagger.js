@@ -16,7 +16,7 @@ const options = {
     },
     servers: [
       {
-        url: `http://localhost:${process.env.PORT || 4000}`,
+        url: `http://localhost:${process.env.PORT || 3002}`,
         description: "Local server"
       }
     ],
@@ -39,9 +39,30 @@ const options = {
               type: "string",
               example: "https://github.com/developit/mitt"
             },
+            branch: {
+              type: "string",
+              example: "main"
+            },
+            targetPath: {
+              type: "string",
+              description: "Optional folder or file path inside the repo (aliases: folderPath, filePath)",
+              example: "src"
+            },
             topicOrMilestone: {
               type: "string",
               example: "TypeScript event emitter"
+            },
+            requestId: {
+              type: "string",
+              example: "req-gh-001"
+            },
+            skillId: {
+              type: "string",
+              example: "44556677-8899-0011-2233-445566778899"
+            },
+            skillSlug: {
+              type: "string",
+              example: "typescript-event-emitter"
             }
           }
         },

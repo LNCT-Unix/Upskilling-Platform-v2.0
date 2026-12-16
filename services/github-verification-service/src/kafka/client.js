@@ -11,4 +11,24 @@ const kafka = new Kafka({
   logLevel: logLevel.WARN,
 });
 
+export async function ensureTopicsExist(topicNames = []) {
+  const topics = [...new Set(topicNames.filter(Boolean))];
+  if (topics.length === 0) return;
+
+  const admin = kafka.admin();
+  await admin.connect();
+  try {
+    const existing = new Set(await admin.listTopics());
+    const missing = topics.filter((topic) => !existing.has(topic));
+    if (missing.length === 0) return;
+
+    await admin.createTopics({
+      waitForLeaders: true,
+      topics: missing.map((topic) => ({ topic, numPartitions: 3, replicationFactor: 1 })),
+    });
+  } finally {
+    await admin.disconnect();
+  }
+}
+
 export default kafka;

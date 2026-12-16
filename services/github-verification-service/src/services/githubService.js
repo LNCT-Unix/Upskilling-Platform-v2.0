@@ -6,11 +6,14 @@ const IGNORED_PATH_PATTERNS = [
   /^dist\//,
   /^build\//,
   /^\.git\//,
+  /^\.(editorconfig|gitignore|gitattributes)$/i,
+  /\/LICENSE(\..*)?$/i,
+  /^LICENSE(\..*)?$/i,
   /package-lock\.json$/,
   /yarn\.lock$/,
   /pnpm-lock\.yaml$/,
   /\.env/i,
-  /\.(png|jpg|jpeg|gif|svg|ico|woff|woff2|ttf|pdf|zip|exe|bin)$/i
+  /\.(png|jpg|jpeg|gif|svg|ico|woff|woff2|ttf|pdf|zip|exe|bin)$/i,
 ];
 
 const MAX_FILES = 10;
@@ -19,8 +22,26 @@ const MAX_TOTAL_CHARS = 20000;
 function createOctokit(token) {
   return new Octokit({
     auth: token,
-    userAgent: "upskilling-platform-github-verifier"
+    userAgent: "upskilling-platform-github-verifier",
   });
+}
+
+export function normalizeTargetPath(rawPath) {
+  if (!rawPath || typeof rawPath !== "string") return "";
+  const cleaned = rawPath.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  if (!cleaned) return "";
+
+  if (cleaned.split("/").some((part) => part === "..")) {
+    const err = new Error("Invalid targetPath: path traversal is not allowed");
+    err.statusCode = 400;
+    throw err;
+  }
+  return cleaned;
+}
+
+export function matchesTargetPath(filePath, targetPath) {
+  if (!targetPath) return true;
+  return filePath === targetPath || filePath.startsWith(`${targetPath}/`);
 }
 
 function isRelevantFile(filePath) {
@@ -43,7 +64,7 @@ function capFilesForLlm(files) {
     selected.push({
       filename: file.filename,
       status: file.status || "modified",
-      code: clipped
+      code: clipped,
     });
     totalChars += clipped.length;
   }
@@ -51,44 +72,85 @@ function capFilesForLlm(files) {
   return selected;
 }
 
-export async function fetchPublicRepoForVerification({ owner, repo, token }) {
+export async function fetchPublicRepoForVerification({
+  owner,
+  repo,
+  branch: requestedBranch = null,
+  targetPath: rawTargetPath = "",
+  token,
+}) {
   const octokit = createOctokit(token);
+  const targetPath = normalizeTargetPath(rawTargetPath);
 
-  
+  const { data: repoData } = await octokit.rest.repos.get({ owner, repo });
+  const branch = (requestedBranch && String(requestedBranch).trim()) || repoData.default_branch;
 
-    const { data: repoData } = await octokit.rest.repos.get({ owner, repo });
-    const branch = repoData.default_branch;
-  
-
-  // 2. Get latest commit SHA for VerificationSession
-  const { data: branchData } = await octokit.rest.repos.getBranch({
-    owner,
-    repo,
-    branch
-  });
+  const { data: branchData } = await octokit.rest.repos.getBranch({ owner, repo, branch });
   const commitSha = branchData.commit.sha;
 
-  // 3. List repo files & keep up to MAX_FILES relevant code files
+  // Fast path: when targeting a single file or verifying a target directory exists
+  if (targetPath) {
+    let targetData;
+    try {
+      ({ data: targetData } = await octokit.rest.repos.getContent({
+        owner,
+        repo,
+        path: targetPath,
+        ref: branch,
+      }));
+    } catch (err) {
+      if (err?.status === 404) {
+        const notFound = new Error(`Target path not found in repository: "${targetPath}"`);
+        notFound.statusCode = 404;
+        throw notFound;
+      }
+      throw err;
+    }
+
+    if (!Array.isArray(targetData) && targetData.type === "file") {
+      if (!isRelevantFile(targetData.path) || !targetData.content) {
+        const invalidFile = new Error(`Target file is not a readable code file: "${targetPath}"`);
+        invalidFile.statusCode = 400;
+        throw invalidFile;
+      }
+
+      const files = capFilesForLlm([
+        {
+          filename: targetData.path,
+          status: "existing",
+          content: Buffer.from(targetData.content, "base64").toString("utf8"),
+        },
+      ]);
+
+      return {
+        repositoryFullName: `${owner}/${repo}`,
+        branch,
+        commitSha,
+        targetPath,
+        files,
+      };
+    }
+  }
+
   const { data: treeData } = await octokit.rest.git.getTree({
     owner,
     repo,
     tree_sha: branch,
-    recursive: "1"
+    recursive: "1",
   });
 
   const candidatePaths = (treeData.tree || [])
-    .filter((item) => item.type === "blob" && isRelevantFile(item.path))
+    .filter((item) => item.type === "blob" && matchesTargetPath(item.path, targetPath) && isRelevantFile(item.path))
     .slice(0, MAX_FILES)
     .map((item) => item.path);
 
-  // 4. Fetch & decode file contents, then cap total characters for the LLM
   const fetched = await Promise.all(
     candidatePaths.map(async (filePath) => {
       const { data } = await octokit.rest.repos.getContent({
         owner,
         repo,
         path: filePath,
-        ref: branch
+        ref: branch,
       });
 
       if (Array.isArray(data) || data.type !== "file" || !data.content) {
@@ -98,7 +160,7 @@ export async function fetchPublicRepoForVerification({ owner, repo, token }) {
       return {
         filename: filePath,
         status: "existing",
-        content: Buffer.from(data.content, "base64").toString("utf8")
+        content: Buffer.from(data.content, "base64").toString("utf8"),
       };
     })
   );
@@ -109,6 +171,7 @@ export async function fetchPublicRepoForVerification({ owner, repo, token }) {
     repositoryFullName: `${owner}/${repo}`,
     branch,
     commitSha,
-    files
+    targetPath,
+    files,
   };
 }

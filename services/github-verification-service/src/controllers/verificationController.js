@@ -1,182 +1,139 @@
-import VerificationSession from "../models/VerificationSession.js";
-import { fetchPublicRepoForVerification } from "../services/githubService.js";
-import { verifyRepoAndGenerateQuestions, evaluateAnswers } from "../services/aiService.js";
-import { parseGithubUrl } from "../utils/parseGithubUrl.js";
-import { publishEvent } from "../kafka/producer.js";
+import {
+  buildSessionEvent,
+  createOrGetVerificationSession,
+  evaluateSessionAnswers,
+  getAttemptSummary,
+  getSessionForUser,
+  sanitizeQuestions,
+} from "../services/verificationService.js";
+import { publishRaw } from "../kafka/producer.js";
 import TOPICS from "../kafka/topics.js";
-/**
- * Starts a verification session: fetches the public repo, verifies task completion,
- * generates 3 questions via LLM, stores the session, and returns sanitized questions.
- */
+
+export function buildVerificationCompletedEvent(session) {
+  return buildSessionEvent(session, { evaluation: session.evaluation });
+}
+
+function formatSessionResponse(session, extra = {}) {
+  return {
+    success: true,
+    sessionId: session._id,
+    requestId: session.requestId ?? null,
+    targetPath: session.targetPath || "",
+    status: session.status,
+    ...getAttemptSummary(session),
+    verification: session.verification,
+    questions: sanitizeQuestions(session.questions),
+    ...extra,
+  };
+}
+
+function handleControllerError(res, label, err, fallbackMessage) {
+  console.error(`${label} error:`, err);
+  return res.status(err.statusCode || 500).json({
+    success: false,
+    message: err.message || fallbackMessage,
+  });
+}
+
 export async function startVerification(req, res) {
   try {
-    const { userId, repoUrl,topicOrMilestone } = req.body || {};
-
-    if (!userId || typeof userId !== "string" || !userId.trim()) {
-      return res.status(400).json({
-        success: false,
-        message: "userId is required"
-      });
-    }
-
-    if (!repoUrl || typeof repoUrl !== "string") {
-      return res.status(400).json({
-        success: false,
-        message: "repoUrl is required"
-      });
-    }
-  const { owner, repo } = parseGithubUrl(repoUrl);
     const {
-      repositoryFullName,
-      branch: resolvedBranch,
-      commitSha,
-      files
-    } = await fetchPublicRepoForVerification({
-      owner,
-      repo,
-      token: process.env.GITHUB_TOKEN
-    });
-
-    if (!Array.isArray(files) || files.length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: "No readable code files found in repository"
-      });
-    }
-
-    const { verification, questions } = await verifyRepoAndGenerateQuestions({
-      files,
-      topicOrMilestone: topicOrMilestone,
-      repositoryFullName
-    });
-
-    const passedCodeCheck = Boolean(verification?.passedCodeCheck);
-    const status = passedCodeCheck ? "PENDING_QUIZ" : "CODE_REJECTED";
-
-    const session = await VerificationSession.create({
-      userId: userId.trim(),
-      repositoryFullName,
-      branch: resolvedBranch || "main",
-      commitSha,
-      topicOrMilestone: topicOrMilestone || "",
+      userId,
+      repoUrl,
+      branch,
+      targetPath,
+      folderPath,
+      filePath,
+      topicOrMilestone,
+      requestId,
+      skillId,
+      skillSlug,
+    } = req.body || {};
+    const { session, created } = await createOrGetVerificationSession({
+      userId,
+      repoUrl,
+      branch,
+      targetPath,
+      folderPath,
+      filePath,
+      topicOrMilestone,
+      requestId,
       source: "manual",
-      verification,
-      questions: passedCodeCheck ? questions : [],
-      status
+      skillId,
+      skillSlug,
     });
 
-    // Strip expectedAnswer and rubric before sending questions to the caller
-    const safeQuestions = session.questions.map((q) => ({
-      id: q.id,
-      question: q.question,
-      type: q.type,
-      options: q.options,
-      referencedFile: q.referencedFile
-    }));
-
-    return res.status(201).json({
-      success: true,
-      sessionId: session._id,
-      status: session.status,
-      verification: session.verification,
-      questions: safeQuestions
-    });
+    return res.status(created ? 201 : 200).json(formatSessionResponse(session));
   } catch (err) {
-    console.error("startVerification error:", err);
-    return res.status(err.statusCode || 500).json({
-      success: false,
-      message: err.message || "Failed to start verification"
-    });
+    return handleControllerError(res, "startVerification", err, "Failed to start verification");
   }
 }
 
-/**
- * Evaluates user-submitted answers for a PENDING_QUIZ session via LLM
- * and updates the session status to PASSED or FAILED.
- */
+export async function getVerificationByRequest(req, res) {
+  try {
+    const session = await getSessionForUser({
+      userId: req.query.userId || req.headers["x-user-id"],
+      requestId: req.params.requestId,
+    });
+    return res.status(200).json(formatSessionResponse(session, { evaluation: session.evaluation }));
+  } catch (err) {
+    return handleControllerError(res, "getVerificationByRequest", err, "Failed to fetch verification session");
+  }
+}
+
+export async function getVerificationById(req, res) {
+  try {
+    const session = await getSessionForUser({
+      userId: req.query.userId || req.headers["x-user-id"],
+      sessionId: req.params.sessionId,
+    });
+    return res.status(200).json(formatSessionResponse(session, { evaluation: session.evaluation }));
+  } catch (err) {
+    return handleControllerError(res, "getVerificationById", err, "Failed to fetch verification session");
+  }
+}
+
 export async function submitAnswers(req, res) {
   try {
     const { sessionId } = req.params;
     const { userId, userAnswers } = req.body || {};
 
-    if (!userId || typeof userId !== "string" || !userId.trim()) {
-      return res.status(400).json({
-        success: false,
-        message: "userId is required"
-      });
+    const {
+      session,
+      evaluation,
+      passed,
+      isTerminal,
+      attemptsUsed,
+      maxAttempts,
+      attemptsRemaining,
+    } = await evaluateSessionAnswers({ sessionId, userId, userAnswers });
+
+    if (isTerminal) {
+      try {
+        await publishRaw(
+          TOPICS.GITHUB_VERIFICATION_COMPLETED,
+          session.userId,
+          buildVerificationCompletedEvent(session)
+        );
+        console.log(
+          `[Kafka] Published ${TOPICS.GITHUB_VERIFICATION_COMPLETED} for session=${session._id} status=${session.status}`
+        );
+      } catch (kafkaErr) {
+        console.error("[Kafka] Failed to publish verification event:", kafkaErr.message);
+      }
     }
 
-    const session = await VerificationSession.findById(sessionId);
-    if (!session) {
-      return res.status(404).json({
-        success: false,
-        message: "Verification session not found"
-      });
-    }
-
-    if (session.userId !== userId.trim()) {
-      return res.status(403).json({
-        success: false,
-        message: "Session does not belong to this user"
-      });
-    }
-
-    if (session.status !== "PENDING_QUIZ") {
-      return res.status(400).json({
-        success: false,
-        message: `Session is not awaiting answers (current status: ${session.status})`
-      });
-    }
-
-    if (!Array.isArray(userAnswers) || userAnswers.length !== session.questions.length) {
-      return res.status(400).json({
-        success: false,
-        message: `userAnswers must be an array of ${session.questions.length} answers`
-      });
-    }
-
-    const evaluation = await evaluateAnswers({
-      questions: session.questions,
-      userAnswers
-    });
-
-    session.userAnswers = userAnswers.map((ans) => String(ans ?? ""));
-    session.evaluation = evaluation;
-    session.status = evaluation.passed ? "PASSED" : "FAILED";
-    await session.save();
-    try {
-      await publishEvent(
-        TOPICS.GITHUB_VERIFICATION_COMPLETED,
-        session.userId,
-        TOPICS.GITHUB_VERIFICATION_COMPLETED,
-        {
-          sessionId: session._id.toString(),
-          userId: session.userId,
-          repositoryFullName: session.repositoryFullName,
-          branch: session.branch,
-          commitSha: session.commitSha,
-          topicOrMilestone: session.topicOrMilestone,
-          status: session.status, // "PASSED" or "FAILED"
-          evaluation: session.evaluation,
-        },
-        session._id.toString() // correlationId
-      );
-      console.log(`[Kafka] Published ${TOPICS.GITHUB_VERIFICATION_COMPLETED} for session=${session._id}`);
-    } catch (kafkaErr) {
-      // MongoDB already saved the grade; don't fail the learner's HTTP response if Kafka briefly blips
-      console.error("[Kafka] Failed to publish verification event:", kafkaErr.message);
-    }
     return res.status(200).json({
       success: true,
       sessionId: session._id,
       status: session.status,
-      evaluation: session.evaluation
+      passed,
+      attemptsUsed,
+      maxAttempts,
+      attemptsRemaining,
+      evaluation,
     });
   } catch (err) {
-    console.error("submitAnswers error:", err);
-    return res.status(err.statusCode || 500).json({
-      success: false,
-      message: err.message || "Failed to evaluate answers"
-    });
+    return handleControllerError(res, "submitAnswers", err, "Failed to evaluate answers");
   }
 }

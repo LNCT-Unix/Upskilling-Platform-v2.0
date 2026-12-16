@@ -14,10 +14,7 @@ export function parseGithubUrl(repoUrl) {
     pathPart = parsed.pathname;
   }
 
-  const segments = pathPart
-    .replace(/^\/+|\/+$/g, "") // strip leading/trailing slashes
-    .split("/");
-
+  const segments = pathPart.replace(/^\/+|\/+$/g, "").split("/");
   if (segments.length < 2 || !segments[0] || !segments[1]) {
     throw new Error(`Invalid GitHub repository identifier: "${repoUrl}"`);
   }
@@ -25,5 +22,12 @@ export function parseGithubUrl(repoUrl) {
   const owner = segments[0];
   const repo = segments[1].replace(/\.git$/i, "");
 
-  return { owner, repo };
+  let branch = null;
+  let targetPath = "";
+  if ((segments[2] === "tree" || segments[2] === "blob") && segments[3]) {
+    branch = decodeURIComponent(segments[3]);
+    targetPath = segments.slice(4).map(decodeURIComponent).join("/");
+  }
+
+  return { owner, repo, branch, targetPath };
 }

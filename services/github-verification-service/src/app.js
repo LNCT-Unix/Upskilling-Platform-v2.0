@@ -7,6 +7,7 @@ import verificationRoutes from "./routes/verificationRoutes.js";
 import swaggerUi from "swagger-ui-express";
 import swaggerSpec from "./config/swagger.js";
 import { connectProducer, disconnectProducer } from "./kafka/producer.js";
+import { startConsumer, stopConsumer } from "./kafka/consumer.js";
 const app = express();
 
 app.use(cors());
@@ -46,11 +47,12 @@ app.use((err, req, res, next) => {
   });
 });
 
-const PORT = process.env.PORT;
+const PORT = process.env.PORT || 3002;
 //database conect ->kafka->port
 connectDB()
   .then(async () => {
     await connectProducer();
+    await startConsumer();
 
     const server = app.listen(PORT, () => {
       console.log(`Server is running on http://localhost:${PORT}`);
@@ -58,6 +60,7 @@ connectDB()
 
     const shutdown = async () => {
       console.log("Shutting down gracefully...");
+      await stopConsumer();
       await disconnectProducer();
       server.close(() => process.exit(0));
     };
