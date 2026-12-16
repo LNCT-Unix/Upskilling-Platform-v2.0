@@ -93,12 +93,37 @@ export function useRoadmapData(track) {
                     ? previous
                     : [created, ...previous]
             );
+            return;
+          }
+
+          if (body?.status === "QUEUED" && body?.requestId) {
+            const requestId = encodeURIComponent(body.requestId);
+            for (let attempt = 0; attempt < 30; attempt++) {
+              await new Promise((resolve) => window.setTimeout(resolve, 2000));
+              const statusRes = await fetch(
+                  `${API_BASE_URL}/revision-roadmaps/status/${requestId}`,
+                  {
+                    method: "GET",
+                    headers: getAuthHeaders(),
+                    credentials: "include",
+                  }
+              );
+              if (!statusRes.ok) break;
+              const statusBody = await statusRes.json();
+              if (statusBody?.status === "COMPLETED") {
+                await refreshRevisions();
+                break;
+              }
+              if (statusBody?.status === "FAILED") {
+                break;
+              }
+            }
           }
         } catch {
           /* revision service is optional - ignore */
         }
       },
-      [getAuthHeaders]
+      [getAuthHeaders, refreshRevisions]
   );
 
   useEffect(() => {
