@@ -12,7 +12,7 @@ const options = {
       title: "GitHub Verification Service API",
       version: "1.0.0",
       description:
-        "Verifies public GitHub repositories, generates 3 code-grounded questions via Gemini, and evaluates learner answers."
+        "Verifies public GitHub repositories, generates 3 code-grounded questions via Groq, and evaluates learner answers."
     },
     servers: [
       {

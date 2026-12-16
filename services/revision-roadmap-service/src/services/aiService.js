@@ -1,11 +1,27 @@
-const { GoogleGenAI, Type } = require("@google/genai");
+const OpenAI = require("openai");
 const MilestoneAdaptation = require("../models/MilestoneAdaptation.js");
 
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-
-const MODEL_NAME = process.env.GEMINI_MODEL;
+const MODEL_NAME = (process.env.GROQ_MODEL || "openai/gpt-oss-20b").trim();
+const GROQ_BASE_URL = (process.env.GROQ_BASE_URL || "https://api.groq.com/openai/v1").trim();
 const ADAPTATION_PROMPT_VERSION = "milestone-adaptation-v1";
 const AI_TIMEOUT_MS = 45000;
+
+let cachedAiClient = null;
+let cachedApiKey = null;
+
+function getAiClient() {
+  const apiKey = process.env.GROQ_API_KEY?.trim();
+  if (!apiKey) {
+    throw createAiError("Server misconfigured: GROQ_API_KEY missing");
+  }
+
+  if (!cachedAiClient || cachedApiKey !== apiKey) {
+    cachedAiClient = new OpenAI({ apiKey, baseURL: GROQ_BASE_URL });
+    cachedApiKey = apiKey;
+  }
+
+  return cachedAiClient;
+}
 
 const RESOURCE_TYPES = ["video", "tutorial", "documentation", "article", "course"];
 
@@ -42,22 +58,44 @@ function sanitizeResources(rawResources, { excludedUrls = new Set(), allowedType
   return alternativeOnly.length > 0 ? alternativeOnly : valid;
 }
 
-async function callGeminiJson(prompt, schema, userId, label) {
+async function callGroqJson(prompt, schema, userId, label) {
+  const ai = getAiClient();
   const aiStart = Date.now();
+  const baseInstructions =
+    "You are an expert technical tutor. Respond strictly with valid JSON matching the requested schema. Top-level keys must be summary (string), topics (array), and checklist (flat array of {itemId, topicId, task} objects).";
+
+  const sendRequest = (formatConfig, instructions) =>
+    ai.responses.create(
+      {
+        model: MODEL_NAME,
+        instructions,
+        input: prompt,
+        temperature: 0.2,
+        max_output_tokens: 4096,
+        reasoning: { effort: "low" },
+        text: { format: formatConfig }
+      },
+      { signal: AbortSignal.timeout(AI_TIMEOUT_MS) }
+    );
+
   let response;
   try {
-    response = await ai.models.generateContent({
-      model: MODEL_NAME,
-      contents: prompt,
-      config: {
-        abortSignal: AbortSignal.timeout(AI_TIMEOUT_MS),
-        responseMimeType: "application/json",
-        responseSchema: schema
-      }
-    });
-    console.log(`[AI] Gemini (${MODEL_NAME}) ${label} responded in ${Date.now() - aiStart}ms for userId=${userId}`);
+    try {
+      response = await sendRequest(
+        { type: "json_schema", name: "milestone_adaptation", strict: false, schema },
+        baseInstructions
+      );
+    } catch (firstErr) {
+      if (firstErr?.code !== "json_validate_failed") throw firstErr;
+      console.warn(`[AI] Groq schema validation failed for ${label}; retrying with json_object`);
+      response = await sendRequest(
+        { type: "json_object" },
+        `${baseInstructions}\n\nJSON Schema:\n${JSON.stringify(schema)}`
+      );
+    }
+    console.log(`[AI] Groq (${MODEL_NAME}) ${label} responded in ${Date.now() - aiStart}ms for userId=${userId}`);
   } catch (err) {
-    console.error("[AI ERROR] Gemini request failed:", {
+    console.error("[AI ERROR] Groq request failed:", {
       message: err.message,
       name: err.name,
       status: err.status,
@@ -73,41 +111,47 @@ async function callGeminiJson(prompt, schema, userId, label) {
   }
 
   try {
-    return JSON.parse(response.text);
+    if (!response?.output_text) {
+      throw new Error("Empty response output_text");
+    }
+    return JSON.parse(response.output_text);
   } catch {
     throw createAiError("AI returned malformed JSON");
   }
 }
 
 const milestoneAdaptationSchema = {
-  type: Type.OBJECT,
+  type: "object",
+  additionalProperties: false,
   properties: {
-    summary: { type: Type.STRING },
+    summary: { type: "string" },
     topics: {
-      type: Type.ARRAY,
+      type: "array",
       items: {
-        type: Type.OBJECT,
+        type: "object",
+        additionalProperties: false,
         properties: {
-          topicId: { type: Type.STRING },
-          name: { type: Type.STRING },
-          reason: { type: Type.STRING },
+          topicId: { type: "string" },
+          name: { type: "string" },
+          reason: { type: "string" },
           keyPoints: {
-            type: Type.ARRAY,
-            items: { type: Type.STRING }
+            type: "array",
+            items: { type: "string" }
           },
           resources: {
-            type: Type.ARRAY,
+            type: "array",
             items: {
-              type: Type.OBJECT,
+              type: "object",
+              additionalProperties: false,
               properties: {
-                title: { type: Type.STRING },
-                url: { type: Type.STRING },
+                title: { type: "string" },
+                url: { type: "string" },
                 type: {
-                  type: Type.STRING,
-                  enum: RESOURCE_TYPES
+                  type: "string",
+                  description: `One of: ${RESOURCE_TYPES.join(", ")}`
                 },
-                platform: { type: Type.STRING },
-                description: { type: Type.STRING }
+                platform: { type: "string" },
+                description: { type: "string" }
               },
               required: ["title", "url", "type", "platform", "description"]
             }
@@ -117,13 +161,14 @@ const milestoneAdaptationSchema = {
       }
     },
     checklist: {
-      type: Type.ARRAY,
+      type: "array",
       items: {
-        type: Type.OBJECT,
+        type: "object",
+        additionalProperties: false,
         properties: {
-          itemId: { type: Type.STRING },
-          topicId: { type: Type.STRING },
-          task: { type: Type.STRING }
+          itemId: { type: "string" },
+          topicId: { type: "string" },
+          task: { type: "string" }
         },
         required: ["itemId", "topicId", "task"]
       }
@@ -169,7 +214,11 @@ function validateAndSanitizeAdaptation(parsed, existingResourceUrls = []) {
   });
 
   const seenItemIds = new Set();
-  const rawChecklist = Array.isArray(parsed.checklist) ? parsed.checklist : [];
+  const rawChecklistInput = Array.isArray(parsed.checklist) ? parsed.checklist : [];
+  const rawChecklist =
+    rawChecklistInput.length === 1 && Array.isArray(rawChecklistInput[0]?.checklist)
+      ? rawChecklistInput[0].checklist
+      : rawChecklistInput;
   const checklist = rawChecklist
     .filter((item) => item && String(item.task || "").trim())
     .map((item, idx) => {
@@ -233,7 +282,7 @@ Rules:
 - Create 4-8 concrete, checkable items in "checklist" linked to the relevant "topicId".
 `;
 
-  const parsed = await callGeminiJson(prompt, milestoneAdaptationSchema, userId, "milestone-adaptation");
+  const parsed = await callGroqJson(prompt, milestoneAdaptationSchema, userId, "milestone-adaptation");
   const { summary, topics, checklist } = validateAndSanitizeAdaptation(parsed, existingResourceUrls);
 
   const scopeFilter = skillSlug ? { userId, skillSlug } : { userId, skillId };

@@ -1,6 +1,6 @@
 # Revision Roadmap Service (`revision-roadmap-service`)
 
-Internal Node.js (Express + Mongoose + Google Gemini + Kafka) microservice for the Upskilling Platform. Because the main learning roadmap is static in PostgreSQL, `revision-roadmap-service` adapts dynamically when a learner fails a skill milestone test—generating a focused recovery plan with study topics, alternative conceptual resources, and a trackable checklist stored in MongoDB.
+Internal Node.js (Express + Mongoose + Groq + Kafka) microservice for the Upskilling Platform. Because the main learning roadmap is static in PostgreSQL, `revision-roadmap-service` adapts dynamically when a learner fails a skill milestone test—generating a focused recovery plan with study topics, alternative conceptual resources, and a trackable checklist stored in MongoDB.
 
 It supports both:
 - **Asynchronous Kafka integration** (recommended for milestone failure generation: `roadmap.revision.requested` → `roadmap.revision.completed`)
@@ -12,7 +12,7 @@ It supports both:
 - **Runtime:** Node.js (CommonJS)
 - **Framework:** Express 5
 - **Database:** MongoDB via Mongoose (`milestone_adaptations` collection)
-- **AI:** Google Gemini via `@google/genai` (structured JSON output)
+- **AI:** Groq via `openai` SDK (`https://api.groq.com/openai/v1`, `openai/gpt-oss-20b`, structured JSON output)
 - **Messaging:** Apache Kafka via `kafkajs`
 - **API Docs:** Swagger UI (`swagger-ui-express` + `swagger-output.json`)
 
@@ -44,7 +44,7 @@ revision-roadmap-service/
 │   │   └── roadmapRoutes.js                  # /api/roadmaps/* routes
 │   └── services/
 │       ├── adaptationService.js              # Shared idempotent adaptation lookup/creation (HTTP + Kafka)
-│       └── aiService.js                      # Gemini prompt/schema, URL & checklist sanitization, archiving
+│       └── aiService.js                      # Groq prompt/schema, URL & checklist sanitization, archiving
 ├── .env.example
 ├── documentation.md                          # Spring Boot Team Integration Guide (HTTP + Kafka Contract)
 └── package.json
@@ -60,8 +60,9 @@ Copy `.env.example` to `.env` and fill in your values:
 PORT=3000
 INTERNAL_API_KEY=your_shared_internal_secret
 MONGODB_URI=mongodb://localhost:27017/upskilling_roadmaps
-GEMINI_API_KEY=your_gemini_api_key
-GEMINI_MODEL=gemini-3.8-flash
+GROQ_API_KEY=your_groq_api_key
+GROQ_MODEL=openai/gpt-oss-20b
+GROQ_BASE_URL=https://api.groq.com/openai/v1
 PROMPT_VERSION=roadmap-v1
 KAFKA_BROKERS=localhost:9092
 KAFKA_CLIENT_ID=revision-roadmap-service

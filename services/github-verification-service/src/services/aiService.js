@@ -1,12 +1,15 @@
-import { GoogleGenAI, Type } from "@google/genai";
+import OpenAI from "openai";
 
 const AI_TIMEOUT_MS = 45000;
 const REQUIRED_QUESTION_COUNT = 3;
 const PASS_SCORE_THRESHOLD = 70;
 const ALLOWED_QUESTION_TYPES = new Set(["mcq", "short_answer"]);
+const DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b";
+const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
 
 let cachedAiClient = null;
 let cachedApiKey = null;
+let cachedBaseUrl = null;
 
 function createError(message, statusCode = 502) {
   const err = new Error(message);
@@ -15,42 +18,38 @@ function createError(message, statusCode = 502) {
 }
 
 function getAiClient() {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = process.env.GROQ_API_KEY?.trim();
+  const baseURL = process.env.GROQ_BASE_URL?.trim() || GROQ_BASE_URL;
   if (!apiKey) {
-    throw createError("Server misconfigured: GEMINI_API_KEY missing", 500);
+    throw createError("Server misconfigured: GROQ_API_KEY missing", 500);
   }
 
-  if (!cachedAiClient || cachedApiKey !== apiKey) {
-    cachedAiClient = new GoogleGenAI({ apiKey });
+  if (!cachedAiClient || cachedApiKey !== apiKey || cachedBaseUrl !== baseURL) {
+    cachedAiClient = new OpenAI({ apiKey, baseURL });
     cachedApiKey = apiKey;
+    cachedBaseUrl = baseURL;
   }
 
   return cachedAiClient;
 }
 
 function getGenerationModel() {
-  const model = process.env.GEMINI_MODEL?.trim();
-  if (!model) {
-    throw createError("Server misconfigured: GEMINI_MODEL missing", 500);
-  }
-  return model;
+  return process.env.GROQ_MODEL?.trim() || DEFAULT_GROQ_MODEL;
 }
 
 function getEvaluationModel() {
-  const model =
-    process.env.GEMINI_EVAL_MODEL?.trim() ||
-    process.env.GEMINI_LITE_MODEL?.trim() ||
-    process.env.GEMINI_MODEL?.trim();
-  if (!model) {
-    throw createError("Server misconfigured: GEMINI_EVAL_MODEL (or GEMINI_MODEL) missing", 500);
-  }
-  return model;
+  return (
+    process.env.GROQ_EVAL_MODEL?.trim() ||
+    process.env.GROQ_MODEL?.trim() ||
+    DEFAULT_GROQ_MODEL
+  );
 }
 
-async function callGeminiJson({
+async function callGroqJson({
   systemInstruction,
   prompt,
   schema,
+  schemaName,
   model,
   label,
   temperature = 0.2
@@ -58,22 +57,38 @@ async function callGeminiJson({
   const ai = getAiClient();
   const start = Date.now();
 
+  const sendRequest = (formatConfig, instructions) =>
+    ai.responses.create(
+      {
+        model,
+        instructions,
+        input: prompt,
+        temperature,
+        max_output_tokens: 4096,
+        reasoning: { effort: "low" },
+        text: { format: formatConfig }
+      },
+      { signal: AbortSignal.timeout(AI_TIMEOUT_MS) }
+    );
+
   let response;
   try {
-    response = await ai.models.generateContent({
-      model,
-      contents: prompt,
-      config: {
-        systemInstruction,
-        temperature,
-        abortSignal: AbortSignal.timeout(AI_TIMEOUT_MS),
-        responseMimeType: "application/json",
-        responseSchema: schema
-      }
-    });
-    console.log(`[AI] Gemini (${model}) ${label} responded in ${Date.now() - start}ms`);
+    try {
+      response = await sendRequest(
+        { type: "json_schema", name: schemaName, strict: false, schema },
+        systemInstruction
+      );
+    } catch (firstErr) {
+      if (firstErr?.code !== "json_validate_failed") throw firstErr;
+      console.warn(`[AI] Groq schema validation failed for ${label}; retrying with json_object`);
+      response = await sendRequest(
+        { type: "json_object" },
+        `${systemInstruction}\n\nRespond strictly with valid JSON matching this schema:\n${JSON.stringify(schema)}`
+      );
+    }
+    console.log(`[AI] Groq (${model}) ${label} responded in ${Date.now() - start}ms`);
   } catch (err) {
-    console.error(`[AI ERROR] Gemini (${model}) ${label} failed:`, {
+    console.error(`[AI ERROR] Groq (${model}) ${label} failed:`, {
       message: err.message,
       name: err.name,
       status: err.status,
@@ -84,43 +99,49 @@ async function callGeminiJson({
   }
 
   try {
-    return JSON.parse(response.text);
+    if (!response?.output_text) {
+      throw new Error("Empty response output_text");
+    }
+    return JSON.parse(response.output_text);
   } catch {
     throw createError(`AI returned malformed JSON for ${label}`, 502);
   }
 }
 
 const verificationAndQuestionsSchema = {
-  type: Type.OBJECT,
+  type: "object",
+  additionalProperties: false,
   properties: {
     verification: {
-      type: Type.OBJECT,
+      type: "object",
+      additionalProperties: false,
       properties: {
-        passedCodeCheck: { type: Type.BOOLEAN },
-        confidence: { type: Type.NUMBER },
-        summary: { type: Type.STRING },
+        passedCodeCheck: { type: "boolean" },
+        confidence: { type: "number" },
+        summary: { type: "string" },
         detectedConcepts: {
-          type: Type.ARRAY,
-          items: { type: Type.STRING }
+          type: "array",
+          items: { type: "string" }
         }
       },
       required: ["passedCodeCheck", "confidence", "summary", "detectedConcepts"]
     },
     questions: {
-      type: Type.ARRAY,
+      type: "array",
       items: {
-        type: Type.OBJECT,
+        type: "object",
+        additionalProperties: false,
         properties: {
-          id: { type: Type.STRING },
-          question: { type: Type.STRING },
-          type: { type: Type.STRING, enum: ["mcq", "short_answer", "coding"] },
+          id: { type: "string" },
+          question: { type: "string" },
+          type: { type: "string", enum: ["mcq", "short_answer", "coding"] },
           options: {
-            type: Type.ARRAY,
-            items: { type: Type.STRING }
+            type: "array",
+            items: { type: "string" }
           },
-          expectedAnswer: { type: Type.STRING },
-          rubric: { type: Type.STRING },
-          referencedFile: { type: Type.STRING }
+          expectedAnswer: { type: "string" },
+          rubric: { type: "string" },
+          referencedFile: { type: "string" }
         },
         required: [
           "id",
@@ -138,16 +159,18 @@ const verificationAndQuestionsSchema = {
 };
 
 const evaluationSchema = {
-  type: Type.OBJECT,
+  type: "object",
+  additionalProperties: false,
   properties: {
     results: {
-      type: Type.ARRAY,
+      type: "array",
       items: {
-        type: Type.OBJECT,
+        type: "object",
+        additionalProperties: false,
         properties: {
-          questionId: { type: Type.STRING },
-          score: { type: Type.NUMBER },
-          feedback: { type: Type.STRING }
+          questionId: { type: "string" },
+          score: { type: "number" },
+          feedback: { type: "string" }
         },
         required: ["questionId", "score", "feedback"]
       }
@@ -409,10 +432,11 @@ TASK 2 — Generate 3 Verification Questions ("questions"):
 - "referencedFile" MUST be an exact filename from: ${JSON.stringify(availableFilenames)}.
 `;
 
-  const parsed = await callGeminiJson({
+  const parsed = await callGroqJson({
     systemInstruction,
     prompt,
     schema: verificationAndQuestionsSchema,
+    schemaName: "repo_verification_and_questions",
     model: getGenerationModel(),
     label: "repo-verification",
     temperature: 0.2
@@ -424,7 +448,7 @@ TASK 2 — Generate 3 Verification Questions ("questions"):
 /**
  * Evaluates a learner's answers against stored verification questions, expected answers,
  * and rubrics. MCQs are graded deterministically; open-ended ("short_answer" and "coding")
- * answers are graded by a lightweight Gemini model using point-breakdown rubrics.
+ * answers are graded by Groq using point-breakdown rubrics.
  */
 export async function evaluateAnswers({ questions, userAnswers }) {
   if (!Array.isArray(questions) || questions.length === 0) {
@@ -483,10 +507,11 @@ Strict Grading Rules:
 - Keep "feedback" to 1–2 concise sentences stating specifically what was correct and what was missing or incorrect.
 `;
 
-    const parsed = await callGeminiJson({
+    const parsed = await callGroqJson({
       systemInstruction,
       prompt,
       schema: evaluationSchema,
+      schemaName: "answer_evaluation",
       model: getEvaluationModel(),
       label: "answer-evaluation",
       temperature: 0.1

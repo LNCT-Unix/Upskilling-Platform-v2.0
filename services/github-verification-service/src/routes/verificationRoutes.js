@@ -9,7 +9,7 @@ const router = express.Router();
  *     tags:
  *       - Verification
  *     summary: Start repo verification and generate 3 questions
- *     description: Fetches a public GitHub repo snapshot, validates code relevance with Gemini, creates a VerificationSession in MongoDB, and returns 3 sanitized questions.
+ *     description: Fetches a public GitHub repo snapshot, validates code relevance with Groq, creates a VerificationSession in MongoDB, and returns 3 sanitized questions.
  *     requestBody:
  *       required: true
  *       content:

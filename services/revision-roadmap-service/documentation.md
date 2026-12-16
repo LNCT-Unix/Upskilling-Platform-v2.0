@@ -1,6 +1,6 @@
 # Roadmap Service (`roadmap-service`) — Spring Boot Integration Guide
 
-This document is the integration contract between the **Spring Boot Gateway (`gateway`)** and **`roadmap-service`** (Node.js + Express + MongoDB + Gemini).
+This document is the integration contract between the **Spring Boot Gateway (`gateway`)** and **`roadmap-service`** (Node.js + Express + MongoDB + Groq).
 
 > **Note:** The main learning roadmap is static in PostgreSQL (`categories`, `steps`, `topics`, `resources`). The older full-roadmap generation endpoints have been removed. `roadmap-service` now generates **targeted milestone-failure recovery plans** (study topics, alternative conceptual resources, and a trackable checklist) whenever a learner fails a skill milestone test.
 
@@ -12,7 +12,7 @@ This document is the integration contract between the **Spring Boot Gateway (`ga
 | :--- | :--- |
 | **React Frontend** | Never calls `roadmap-service` directly. Calls Spring Boot with the user's JWT. |
 | **Spring Boot (`gateway`)** | Authenticates the user (JWT), grades milestone attempts (`milestone_attempts`, `milestone_attempt_questions`, `questions`) in PostgreSQL, collects wrong questions + existing static topics/resource URLs for that skill, calls `roadmap-service` with `x-internal-secret`, and proxies adaptation read/checklist calls. |
-| **Node.js (`revision-roadmap-service`)** | Consumes `roadmap.revision.requested` from Kafka (or handles `POST /api/roadmaps/milestone-failed` over HTTP with `x-internal-secret`), calls Google Gemini (`@google/genai`) with structured JSON output, validates HTTPS URLs & filters out already-seen URLs, stores versioned adaptations (`ACTIVE` / `ARCHIVED`) in MongoDB (`milestone_adaptations` collection), emits `roadmap.revision.completed`, and serves adaptation read/checklist APIs. |
+| **Node.js (`revision-roadmap-service`)** | Consumes `roadmap.revision.requested` from Kafka (or handles `POST /api/roadmaps/milestone-failed` over HTTP with `x-internal-secret`), calls Groq (`openai` SDK / `openai/gpt-oss-20b`) with structured JSON output, validates HTTPS URLs & filters out already-seen URLs, stores versioned adaptations (`ACTIVE` / `ARCHIVED`) in MongoDB (`milestone_adaptations` collection), emits `roadmap.revision.completed`, and serves adaptation read/checklist APIs. |
 
 * **Swagger UI (HTTP inspection):** `http://localhost:3000/api-docs`
 
@@ -399,7 +399,7 @@ All `4xx` and `5xx` errors follow this shape:
 
 ## 5. Kafka Asynchronous Integration (`gateway` ↔ `revision-roadmap-service`)
 
-To avoid blocking Spring Boot HTTP threads for up to 45–90s while Gemini generates a recovery plan, `revision-roadmap-service` listens for milestone failures on Kafka and emits a completion event when done.
+To avoid blocking Spring Boot HTTP threads for up to 45–90s while Groq generates a recovery plan, `revision-roadmap-service` listens for milestone failures on Kafka and emits a completion event when done.
 
 ### 5.1 Topics
 

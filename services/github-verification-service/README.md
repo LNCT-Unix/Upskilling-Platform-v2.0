@@ -1,6 +1,6 @@
 # GitHub Verification Service
 
-Microservice for verifying user-submitted public GitHub repositories, generating **3 code-grounded verification questions** using Google Gemini, evaluating user answers, and publishing verification completion events to **Kafka** for the Spring Boot Gateway.
+Microservice for verifying user-submitted public GitHub repositories, generating **3 code-grounded verification questions** using Groq (`openai/gpt-oss-20b`), evaluating user answers, and publishing verification completion events to **Kafka** for the Spring Boot Gateway.
 
 ---
 
@@ -10,11 +10,11 @@ Microservice for verifying user-submitted public GitHub repositories, generating
 Browser ──HTTP──▶ Spring Boot Gateway
                      │
                      ├─ 1. HTTP POST /api/verify/start (x-internal-secret)
-                     │        └─▶ Fetch repo (Octokit) + Gemini code check + 3 questions
+                     │        └─▶ Fetch repo (Octokit) + Groq code check + 3 questions
                      │        └─▶ Save VerificationSession (MongoDB) -> return questions
                      │
                      ├─ 2. HTTP POST /api/verify/:sessionId/submit (x-internal-secret)
-                     │        └─▶ Grade answers (Gemini) -> update MongoDB (PASSED / FAILED)
+                     │        └─▶ Grade answers (Groq) -> update MongoDB (PASSED / FAILED)
                      │        └─▶ Publish Kafka event -> [github.verification.completed]
                      │        └─▶ Return evaluation to Gateway/Browser immediately
                      │
@@ -30,7 +30,7 @@ Browser ──HTTP──▶ Spring Boot Gateway
 - **Framework:** Express 5
 - **Database:** MongoDB + Mongoose (`verificationsessions` collection)
 - **GitHub API:** `@octokit/rest`
-- **LLM:** Google Gemini (`@google/genai`)
+- **LLM:** Groq via `openai` SDK (`https://api.groq.com/openai/v1`, `openai/gpt-oss-20b`)
 - **Messaging:** Apache Kafka (`kafkajs`)
 - **API Docs:** OpenAPI 3.0 (`swagger-jsdoc` + `swagger-ui-express`)
 
@@ -59,7 +59,7 @@ github-verification-service/
 │   ├── routes/
 │   │   └── verificationRoutes.js            # POST /start, POST /:sessionId/submit (+ @openapi JSDoc)
 │   ├── services/
-│   │   ├── aiService.js                     # Gemini code verification, question gen & answer grading
+│   │   ├── aiService.js                     # Groq code verification, question gen & answer grading
 │   │   └── githubService.js                 # Octokit snapshot fetcher (max 10 files / 20,000 chars)
 │   └── utils/
 │       └── parseGithubUrl.js                # Parses https://github.com/owner/repo or owner/repo
@@ -78,8 +78,10 @@ PORT=3002
 INTERNAL_API_KEY=your_shared_internal_secret
 GITHUB_WEBHOOK_SECRET=your_github_webhook_secret
 MONGODB_URI=mongodb://localhost:27017/upskilling_github_verification
-GEMINI_API_KEY=your_gemini_api_key
-GEMINI_MODEL=gemini-3-flash-preview
+GROQ_API_KEY=your_groq_api_key
+GROQ_MODEL=openai/gpt-oss-20b
+GROQ_EVAL_MODEL=openai/gpt-oss-20b
+GROQ_BASE_URL=https://api.groq.com/openai/v1
 GITHUB_TOKEN=
 KAFKA_BROKERS=localhost:9092
 KAFKA_CLIENT_ID=github-verification-service
