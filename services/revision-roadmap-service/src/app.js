@@ -8,6 +8,8 @@ const swaggerDocument = require('./config/swagger-output.json');
 
 
 
+const { connectProducer, disconnectProducer } = require("./kafka/producer.js");
+const { startConsumer, stopConsumer } = require("./kafka/consumer.js");
 
 const app = express();
 
@@ -37,16 +39,32 @@ app.use("/api/roadmaps", roadmapRoutes);
 
 
 const connectDB = require("./config/db.js");
-
 const PORT = process.env.PORT || 3000;
 
+//connect kafka 
 connectDB()
-  .then(() => {
-    app.listen(PORT, () => {
+  .then(async () => {
+    await connectProducer();
+    await startConsumer();
+
+    const server = app.listen(PORT, () => {
       console.log(`Server is running on http://localhost:${PORT}`);
     });
+
+    const shutdown = async () => {
+      console.log("Shutting down gracefully...");
+      await stopConsumer();
+      await disconnectProducer();
+      server.close(() => process.exit(0));
+    };
+
+    process.on("SIGINT", shutdown);
+    process.on("SIGTERM", shutdown);
   })
   .catch((err) => {
     console.error("Failed to start server:", err.message);
     process.exit(1);
   });
+
+
+

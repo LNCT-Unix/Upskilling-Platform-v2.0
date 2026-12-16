@@ -3,7 +3,7 @@ import { GoogleGenAI, Type } from "@google/genai";
 const AI_TIMEOUT_MS = 45000;
 const REQUIRED_QUESTION_COUNT = 3;
 const PASS_SCORE_THRESHOLD = 70;
-const ALLOWED_QUESTION_TYPES = new Set(["mcq", "short_answer", "coding"]);
+const ALLOWED_QUESTION_TYPES = new Set(["mcq", "short_answer"]);
 
 let cachedAiClient = null;
 let cachedApiKey = null;

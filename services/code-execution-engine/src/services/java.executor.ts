@@ -3,9 +3,13 @@ import Docker from "dockerode";
 import { PassThrough } from "node:stream";
 import { performance } from "node:perf_hooks";
 
-const docker = new Docker({
-  socketPath: "//./pipe/docker_engine"
-});
+const docker = new Docker(
+  process.env.DOCKER_SOCKET
+    ? { socketPath: process.env.DOCKER_SOCKET }
+    : process.platform === "win32"
+      ? { socketPath: "//./pipe/docker_engine" }
+      : { socketPath: "/var/run/docker.sock" }
+);
 
 const IMAGE = "eclipse-temurin:21-jdk";
 const MAX_OUTPUT = 64 * 1024;
