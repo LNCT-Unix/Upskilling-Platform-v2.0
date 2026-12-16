@@ -3,6 +3,7 @@ package com.aiupskillingplatform.services.roadmap;
 import com.aiupskillingplatform.dto.revisionroadmaps.ExistingTopicDTO;
 import com.aiupskillingplatform.dto.revisionroadmaps.GenerateRevisionRoadmapRequest;
 import com.aiupskillingplatform.dto.revisionroadmaps.RevisionRoadmapPayloadDTO;
+import com.aiupskillingplatform.dto.revisionroadmaps.RevisionRoadmapStatusResponse;
 import com.aiupskillingplatform.dto.revisionroadmaps.UpdateRevisionChecklistRequest;
 import com.aiupskillingplatform.dto.revisionroadmaps.WrongQuestionDTO;
 import com.aiupskillingplatform.entities.MilestoneAttempt;
@@ -42,6 +43,8 @@ import java.util.UUID;
 public class RevisionRoadmapsService {
 
     private final RevisionRoadmapsClient revisionRoadmapsClient;
+    private final RoadmapKafkaProducer roadmapKafkaProducer;
+    private final RoadmapRevisionStatusStore statusStore;
     private final MilestoneAttemptRepository milestoneAttemptRepository;
     private final MilestoneAttemptQuestionRepository milestoneAttemptQuestionRepository;
     private final SkillRepository skillRepository;
@@ -51,7 +54,7 @@ public class RevisionRoadmapsService {
 
     /**
      * Non-blocking trigger invoked when a learner fails a milestone attempt.
-     * Errors from roadmap-service are logged and isolated so the PostgreSQL attempt submission never rolls back.
+     * Publishes the revision request to Kafka and isolates errors so the PostgreSQL attempt submission never rolls back.
      */
     public void generateOnMilestoneFailure(
             User user,
@@ -62,22 +65,19 @@ public class RevisionRoadmapsService {
     ) {
         try {
             RevisionRoadmapPayloadDTO payload = buildPayload(user, attempt, attemptQuestions, score, totalQuestions, null);
-            ResponseEntity<String> response = revisionRoadmapsClient.generateRevisionRoadmap(payload);
-            if (response != null && !response.getStatusCode().is2xxSuccessful()) {
-                log.warn("roadmap-service returned non-2xx ({}) for failed attempt {}",
-                        response.getStatusCode(), attempt.getId());
-            }
+            roadmapKafkaProducer.publishRevisionRequest(payload);
         } catch (Exception ex) {
-            log.warn("Failed to generate revision roadmap for user {} attempt {}: {}",
+            log.warn("Failed to queue revision roadmap for user {} attempt {}: {}",
                     user.getId(), attempt.getId(), ex.getMessage());
         }
     }
 
     /**
-     * Explicit endpoint handler to generate (or idempotently fetch) a revision roadmap for a failed milestone attempt.
+     * Explicit endpoint handler to queue a revision roadmap generation request via Kafka
+     * for a failed milestone attempt.
      */
     @Transactional(readOnly = true)
-    public ResponseEntity<String> generateForFailedAttempt(User user, GenerateRevisionRoadmapRequest request) {
+    public RevisionRoadmapStatusResponse generateForFailedAttempt(User user, GenerateRevisionRoadmapRequest request) {
         MilestoneAttempt attempt = resolveFailedAttempt(user, request);
         List<MilestoneAttemptQuestion> attemptQuestions =
                 milestoneAttemptQuestionRepository.findByAttemptIdOrderByQuestionOrderAsc(attempt.getId());
@@ -86,10 +86,14 @@ public class RevisionRoadmapsService {
         int score = attempt.getScore() != null ? attempt.getScore() : 0;
         String requestId = (request != null && request.getRequestId() != null && !request.getRequestId().isBlank())
                 ? request.getRequestId().trim()
-                : null;
+                : UUID.randomUUID().toString();
 
         RevisionRoadmapPayloadDTO payload = buildPayload(user, attempt, attemptQuestions, score, totalQuestions, requestId);
-        return revisionRoadmapsClient.generateRevisionRoadmap(payload);
+        return roadmapKafkaProducer.publishRevisionRequest(payload);
+    }
+
+    public RevisionRoadmapStatusResponse getRevisionRequestStatus(String requestId, UUID userId) {
+        return statusStore.getStatus(requestId, userId);
     }
 
     public ResponseEntity<String> getMyRevisionRoadmaps(

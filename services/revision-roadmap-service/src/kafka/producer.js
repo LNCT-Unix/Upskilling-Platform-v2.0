@@ -12,8 +12,15 @@ async function connectProducer() {
   }
 }
 
-async function publishEvent(topic, key, eventType, payload, correlationId = null) {
+async function publishRaw(topic, key, data) {
   await connectProducer();
+  await producer.send({
+    topic,
+    messages: [{ key: String(key), value: JSON.stringify(data) }],
+  });
+}
+
+async function publishEvent(topic, key, eventType, payload, correlationId = null) {
   const message = {
     eventId: crypto.randomUUID(),
     eventType,
@@ -23,10 +30,7 @@ async function publishEvent(topic, key, eventType, payload, correlationId = null
     payload,
   };
 
-  await producer.send({
-    topic,
-    messages: [{ key: String(key), value: JSON.stringify(message) }],
-  });
+  await publishRaw(topic, key, message);
 }
 
 async function disconnectProducer() {
@@ -36,4 +40,4 @@ async function disconnectProducer() {
   }
 }
 
-module.exports = { connectProducer, publishEvent, disconnectProducer };
+module.exports = { connectProducer, publishRaw, publishEvent, disconnectProducer };

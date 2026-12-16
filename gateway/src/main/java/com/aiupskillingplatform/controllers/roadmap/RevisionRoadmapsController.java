@@ -1,6 +1,7 @@
 package com.aiupskillingplatform.controllers.roadmap;
 
 import com.aiupskillingplatform.dto.revisionroadmaps.GenerateRevisionRoadmapRequest;
+import com.aiupskillingplatform.dto.revisionroadmaps.RevisionRoadmapStatusResponse;
 import com.aiupskillingplatform.dto.revisionroadmaps.UpdateRevisionChecklistRequest;
 import com.aiupskillingplatform.entities.User;
 import com.aiupskillingplatform.repositories.UserRepository;
@@ -24,12 +25,22 @@ public class RevisionRoadmapsController {
     private final UserRepository userRepository;
 
     @PostMapping(value = "/milestone-failed", produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<String> generateRevisionRoadmap(
+    public ResponseEntity<RevisionRoadmapStatusResponse> generateRevisionRoadmap(
             @RequestBody(required = false) GenerateRevisionRoadmapRequest request,
             Authentication authentication
     ) {
         User user = getAuthenticatedUser(authentication);
-        return revisionRoadmapsService.generateForFailedAttempt(user, request);
+        return ResponseEntity.status(HttpStatus.ACCEPTED)
+                .body(revisionRoadmapsService.generateForFailedAttempt(user, request));
+    }
+
+    @GetMapping(value = "/status/{requestId}", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<RevisionRoadmapStatusResponse> getRevisionStatus(
+            @PathVariable String requestId,
+            Authentication authentication
+    ) {
+        User user = getAuthenticatedUser(authentication);
+        return ResponseEntity.ok(revisionRoadmapsService.getRevisionRequestStatus(requestId, user.getId()));
     }
 
     @GetMapping(value = "/me", produces = MediaType.APPLICATION_JSON_VALUE)
