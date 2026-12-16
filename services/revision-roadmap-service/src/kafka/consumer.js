@@ -9,8 +9,8 @@ const consumer = kafka.consumer({
 
 async function startConsumer() {
   await consumer.connect();
-  await consumer.subscribe({ topic: TOPICS.MILESTONE_FAILED, fromBeginning: false });
-  console.log(`[Kafka] Subscribed to ${TOPICS.MILESTONE_FAILED}`);
+  await consumer.subscribe({ topic: TOPICS.ROADMAP_REVISION_REQUESTED, fromBeginning: false });
+  console.log(`[Kafka] Subscribed to ${TOPICS.ROADMAP_REVISION_REQUESTED}`);
 
   await consumer.run({
     eachMessage: async ({ topic, partition, message }) => {
@@ -22,7 +22,7 @@ async function startConsumer() {
         event = JSON.parse(rawValue);
       } catch (err) {
         console.error("[Kafka] Invalid JSON, moving to DLT:", err.message);
-        await publishEvent(TOPICS.MILESTONE_FAILED_DLT, "invalid-json", "dlq.parse_error", {
+        await publishEvent(TOPICS.ROADMAP_REVISION_REQUESTED_DLT, "invalid-json", "dlq.parse_error", {
           rawValue,
           error: err.message,
         });
@@ -32,7 +32,7 @@ async function startConsumer() {
       const payload = event.payload || event; // Supports wrapped or plain JSON while testing
       if (!payload.userId || (!payload.skillSlug && !payload.skillName && !payload.skillId)) {
         console.error("[Kafka] Missing required fields, moving to DLT");
-        await publishEvent(TOPICS.MILESTONE_FAILED_DLT, payload.userId || "unknown", "dlq.validation_error", {
+        await publishEvent(TOPICS.ROADMAP_REVISION_REQUESTED_DLT, payload.userId || "unknown", "dlq.validation_error", {
           event,
         });
         return;
@@ -50,16 +50,16 @@ async function startConsumer() {
 
         if (created) {
           await publishEvent(
-            TOPICS.ROADMAP_ADAPTATION_CREATED,
+            TOPICS.ROADMAP_REVISION_COMPLETED,
             payload.userId,
-            "roadmap.adaptation.created",
+            "roadmap.revision.completed",
             { userId: payload.userId, adaptationId: adaptation._id, skillSlug: adaptation.skillSlug },
             event.correlationId || null
           );
         }
       } catch (err) {
         console.error("[Kafka] Processing failed, sending to DLT:", err.message);
-        await publishEvent(TOPICS.MILESTONE_FAILED_DLT, payload.userId, "dlq.processing_error", {
+        await publishEvent(TOPICS.ROADMAP_REVISION_REQUESTED_DLT, payload.userId, "dlq.processing_error", {
           event,
           error: err.message,
         });

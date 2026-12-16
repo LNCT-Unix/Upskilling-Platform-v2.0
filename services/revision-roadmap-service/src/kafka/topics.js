@@ -1,5 +1,5 @@
 module.exports = {
-  MILESTONE_FAILED: "milestone.failed",
-  MILESTONE_FAILED_DLT: "milestone.failed.dlt",
-  ROADMAP_ADAPTATION_CREATED: "roadmap.adaptation.created",
+  ROADMAP_REVISION_REQUESTED: "roadmap.revision.requested",
+  ROADMAP_REVISION_REQUESTED_DLT: "roadmap.revision.requested.dlt",
+  ROADMAP_REVISION_COMPLETED: "roadmap.revision.completed",
 };

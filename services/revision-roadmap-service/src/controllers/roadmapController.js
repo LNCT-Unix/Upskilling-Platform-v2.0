@@ -1,67 +1,12 @@
-const { generateMilestoneAdaptation } = require("../services/aiService.js");
+const { createOrGetMilestoneAdaptation } = require("../services/adaptationService.js");
 const mongoose = require("mongoose");
 const MilestoneAdaptation = require("../models/MilestoneAdaptation.js");
 
 // generate targeted study plan + alternative resources + checklist when a milestone is failed
 async function handleMilestoneFailure(req, res) {
   try {
-    const {
-      userId,
-      skillId,
-      skillSlug,
-      skillName,
-      attemptId,
-      requestId,
-      score,
-      totalQuestions,
-      wrongQuestions,
-      existingTopics,
-      existingResourceUrls
-    } = req.body;
-
-    const normalizedUserId = String(userId).trim();
-    const normalizedRequestId = requestId ? String(requestId).trim() : null;
-    const normalizedAttemptId = attemptId ? String(attemptId).trim() : null;
-
-    if (normalizedRequestId) {
-      const existingByReq = await MilestoneAdaptation.findOne({
-        userId: normalizedUserId,
-        requestId: normalizedRequestId
-      });
-      if (existingByReq) {
-        return res.status(200).json({ success: true, data: existingByReq });
-      }
-    }
-
-    if (normalizedAttemptId) {
-      const existingByAttempt = await MilestoneAdaptation.findOne({
-        userId: normalizedUserId,
-        attemptId: normalizedAttemptId
-      });
-      if (existingByAttempt) {
-        return res.status(200).json({ success: true, data: existingByAttempt });
-      }
-    }
-
-    const normalizedSlug = skillSlug
-      ? String(skillSlug).trim()
-      : String(skillName || skillId).trim().toLowerCase().replace(/\s+/g, "-");
-
-    const adaptation = await generateMilestoneAdaptation({
-      userId: normalizedUserId,
-      skillId: skillId ? String(skillId).trim() : null,
-      skillSlug: normalizedSlug,
-      skillName: skillName ? String(skillName).trim() : "",
-      attemptId: normalizedAttemptId,
-      requestId: normalizedRequestId,
-      score: score ?? null,
-      totalQuestions: totalQuestions ?? 8,
-      wrongQuestions: wrongQuestions || [],
-      existingTopics: existingTopics || [],
-      existingResourceUrls: existingResourceUrls || []
-    });
-
-    return res.status(201).json({ success: true, data: adaptation });
+    const { adaptation, created } = await createOrGetMilestoneAdaptation(req.body);
+    return res.status(created ? 201 : 200).json({ success: true, data: adaptation });
   } catch (error) {
     console.error("Milestone adaptation error:", error);
     if (error.statusCode === 502) {
