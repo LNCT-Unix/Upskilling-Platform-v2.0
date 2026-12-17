@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 @Service
@@ -89,7 +90,7 @@ public class GitHubOAuth2UserService extends DefaultOAuth2UserService {
                 if (Boolean.TRUE.equals(emailData.get("primary"))
                         && Boolean.TRUE.equals(emailData.get("verified"))) {
 
-                    return ((String) emailData.get("email")).toLowerCase();
+                    return ((String) emailData.get("email")).trim().toLowerCase(Locale.ROOT);
                 }
             }
         }

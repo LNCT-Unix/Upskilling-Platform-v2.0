@@ -11,6 +11,7 @@ import com.aiupskillingplatform.repositories.UserRepository;
 import com.aiupskillingplatform.security.CachedUserLookupService;
 import com.aiupskillingplatform.services.auth.JwtService;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -61,7 +62,16 @@ public class AuthService {
         user.setRole(Role.USER);
         user.setStatus(UserStatus.ACTIVE);
 
-        User savedUser = userRepository.save(user);
+        User savedUser;
+        try {
+            savedUser = userRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException ex) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Email already registered",
+                    ex
+            );
+        }
         cachedUserLookupService.evictUser(savedUser.getEmail());
 
         return new UserResponse(

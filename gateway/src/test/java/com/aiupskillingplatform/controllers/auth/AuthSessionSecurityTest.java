@@ -28,6 +28,8 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
 
 import java.time.Instant;
 import java.util.List;
@@ -247,5 +249,18 @@ class AuthSessionSecurityTest {
                                 containsString("access_token="),
                                 containsString("refresh_token=" + sessionA + ".oauthSecret")
                         )));
+    }
+
+    @Test
+    void register_duplicateEmailReturns409Conflict() throws Exception {
+        when(authService.register(any()))
+                .thenThrow(new ResponseStatusException(HttpStatus.CONFLICT, "Email already registered"));
+
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"dup@example.com\",\"password\":\"Password123!\",\"fullName\":\"Dup User\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.message").value("Email already registered"));
     }
 }
