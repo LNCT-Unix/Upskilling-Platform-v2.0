@@ -26,17 +26,20 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final CachedUserLookupService cachedUserLookupService;
+    private final UserSessionService userSessionService;
 
     public AuthService(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
-            CachedUserLookupService cachedUserLookupService
+            CachedUserLookupService cachedUserLookupService,
+            UserSessionService userSessionService
     ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.cachedUserLookupService = cachedUserLookupService;
+        this.userSessionService = userSessionService;
     }
 
     public UserResponse register(RegisterRequest request) {
@@ -70,7 +73,7 @@ public class AuthService {
         );
     }
 
-    public AuthResponse login(LoginRequest request) {
+    public AuthResponse login(LoginRequest request, String userAgent, String ipAddress) {
 
         String email = request.email().trim().toLowerCase(Locale.ROOT);
 
@@ -104,14 +107,10 @@ public class AuthService {
             );
         }
 
-        UserDetails userDetails =
-                org.springframework.security.core.userdetails.User
-                        .withUsername(user.getEmail())
-                        .password(user.getPasswordHash())
-                        .roles(user.getRole().name())
-                        .build();
+        UserSessionService.CreatedSession createdSession =
+                userSessionService.createSession(user, userAgent, ipAddress);
 
-        String accessToken = jwtService.generateAccessToken(userDetails);
+        String accessToken = jwtService.generateAccessToken(user, createdSession.sessionId());
 
         UserResponse userResponse = new UserResponse(
                 user.getId(),
@@ -123,6 +122,7 @@ public class AuthService {
 
         return new AuthResponse(
                 accessToken,
+                createdSession.rawRefreshToken(),
                 "Bearer",
                 userResponse
         );

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { API_BASE_URL } from "../../api/config";
-import { getAuthToken, clearAuthSession } from "../../api/auth";
+import { apiFetch as authFetch, getAuthToken, clearAuthSession } from "../../api/auth";
 import logo from "../../assets/octobyte-logo.jpeg";
 
 function toSkillSlug(title) { 
@@ -85,9 +85,8 @@ export default function MilestoneAssessment() {
   const inFlightRef = useRef(false);
 
   const apiFetch = useCallback(async (path, options = {}) => {
-    const res = await fetch(`${API_BASE_URL}${path}`, {
+    const res = await authFetch(`${API_BASE_URL}${path}`, {
       ...options,
-      credentials: "include",
       headers: {
         "Content-Type": "application/json",
         ...options.headers,

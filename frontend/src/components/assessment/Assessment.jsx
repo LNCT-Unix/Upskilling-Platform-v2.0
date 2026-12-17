@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import logo from '../../assets/octobyte-logo.jpeg';
 import { API_BASE_URL } from '../../api/config';
+import { apiFetch } from '../../api/auth';
 
 export default function Assessment() {
   const navigate = useNavigate();
@@ -42,9 +43,8 @@ export default function Assessment() {
     setAnswerResult(null);
 
     try {
-      const res = await fetch(`${API_BASE_URL}/tracks/${track}/assessment/start`, {
+      const res = await apiFetch(`${API_BASE_URL}/tracks/${track}/assessment/start`, {
         method: 'GET',
-        credentials: 'include',
         headers: authHeaders,
       });
 
@@ -79,9 +79,8 @@ export default function Assessment() {
     setLoading(true);
 
     try {
-      const res = await fetch(`${API_BASE_URL}/tracks/${track}/assessment/answers`, {
+      const res = await apiFetch(`${API_BASE_URL}/tracks/${track}/assessment/answers`, {
         method: 'POST',
-        credentials: 'include',
         headers: authHeaders,
         body: JSON.stringify({
           questionId: stepData.question.id,

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { API_BASE_URL } from "../../api/config";
-import { setAuthSession } from "../../api/auth";
+import { apiFetch, setAuthSession } from "../../api/auth";
 
 function OAuthCallback() {
   const navigate = useNavigate();
@@ -42,7 +42,7 @@ function OAuthCallback() {
         // 2. Send code to backend
         const API_ROOT = API_BASE_URL.replace(/\/+$/, "");
 
-        const response = await fetch(
+        const response = await apiFetch(
           `${API_ROOT}/auth/oauth2/exchange`,
           {
             method: "POST",

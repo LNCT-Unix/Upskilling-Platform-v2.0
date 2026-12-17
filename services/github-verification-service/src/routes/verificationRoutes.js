@@ -1,5 +1,10 @@
 import express from "express";
-import { startVerification, submitAnswers } from "../controllers/verificationController.js";
+import {
+  startVerification,
+  getVerificationByRequest,
+  getVerificationById,
+  submitAnswers
+} from "../controllers/verificationController.js";
 
 const router = express.Router();
 /**
@@ -19,6 +24,8 @@ const router = express.Router();
  *     responses:
  *       201:
  *         description: Session created (PENDING_QUIZ or CODE_REJECTED)
+ *       200:
+ *         description: Existing session returned for duplicate requestId
  *       400:
  *         description: Missing/invalid input or no readable code files found
  *         content:
@@ -30,6 +37,68 @@ const router = express.Router();
  */
 
 router.post("/start", startVerification);
+
+/**
+ * @openapi
+ * /api/verify/by-request/{requestId}:
+ *   get:
+ *     tags:
+ *       - Verification
+ *     summary: Fetch verification session and sanitized questions by requestId
+ *     parameters:
+ *       - in: path
+ *         name: requestId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: userId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Session found
+ *       400:
+ *         description: userId is required
+ *       401:
+ *         description: Invalid or missing x-internal-secret header
+ *       404:
+ *         description: Verification session not found
+ */
+router.get("/by-request/:requestId", getVerificationByRequest);
+
+/**
+ * @openapi
+ * /api/verify/{sessionId}:
+ *   get:
+ *     tags:
+ *       - Verification
+ *     summary: Fetch verification session and sanitized questions by sessionId
+ *     parameters:
+ *       - in: path
+ *         name: sessionId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: userId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Session found
+ *       400:
+ *         description: userId is required or invalid sessionId
+ *       401:
+ *         description: Invalid or missing x-internal-secret header
+ *       403:
+ *         description: Session does not belong to userId
+ *       404:
+ *         description: Verification session not found
+ */
+router.get("/:sessionId", getVerificationById);
 
 /**
  * @openapi

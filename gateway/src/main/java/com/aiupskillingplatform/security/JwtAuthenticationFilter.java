@@ -2,6 +2,7 @@ package com.aiupskillingplatform.security;
 
 import com.aiupskillingplatform.enums.UserStatus;
 import com.aiupskillingplatform.services.auth.JwtService;
+import com.aiupskillingplatform.services.auth.UserSessionService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Cookie;
@@ -17,21 +18,26 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.UUID;
 
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
-    private static final String ACCESS_COOKIE = "access_token";
+    public static final String ACCESS_COOKIE = "access_token";
+    public static final String CURRENT_SESSION_ID_ATTR = "CURRENT_SESSION_ID";
 
     private final JwtService jwtService;
     private final CachedUserLookupService cachedUserLookupService;
+    private final UserSessionService userSessionService;
 
     public JwtAuthenticationFilter(
             JwtService jwtService,
-            CachedUserLookupService cachedUserLookupService
+            CachedUserLookupService cachedUserLookupService,
+            UserSessionService userSessionService
     ) {
         this.jwtService = jwtService;
         this.cachedUserLookupService = cachedUserLookupService;
+        this.userSessionService = userSessionService;
     }
 
     private String extractToken(HttpServletRequest request) {
@@ -71,8 +77,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         try {
             String email = jwtService.extractUsername(token);
+            UUID sessionId = jwtService.extractSessionId(token);
 
             if (email != null &&
+                    sessionId != null &&
                     SecurityContextHolder.getContext().getAuthentication() == null) {
 
                 CachedAuthUser authUser = cachedUserLookupService.findByEmail(email);
@@ -89,7 +97,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         .roles(authUser.role().name())
                         .build();
 
-                if (jwtService.isTokenValid(token, userDetails)) {
+                if (jwtService.isTokenValid(token, userDetails)
+                        && userSessionService.isSessionActive(sessionId, authUser.id())) {
 
                     UsernamePasswordAuthenticationToken authentication =
                             new UsernamePasswordAuthenticationToken(
@@ -103,6 +112,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                                     .buildDetails(request)
                     );
 
+                    request.setAttribute(CURRENT_SESSION_ID_ATTR, sessionId);
                     SecurityContextHolder.getContext()
                             .setAuthentication(authentication);
                 }

@@ -1,25 +1,33 @@
 # GitHub Verification Service
 
-Microservice for verifying user-submitted public GitHub repositories, generating **3 code-grounded verification questions** using Groq (`openai/gpt-oss-20b`), evaluating user answers, and publishing verification completion events to **Kafka** for the Spring Boot Gateway.
+Microservice for verifying user-submitted public GitHub repositories (whole repo, specific folder, or single file), generating **3 code-grounded verification questions** using Groq (`openai/gpt-oss-20b`), evaluating learner answers (up to **3 attempts per session**), and integrating with the **Spring Boot Gateway (`gateway`)** over **HTTP (`x-internal-secret`)** and **Apache Kafka**.
 
 ---
 
 ## Architecture & Spring Boot Integration Overview
 
 ```text
-Browser ──HTTP──▶ Spring Boot Gateway
-                     │
-                     ├─ 1. HTTP POST /api/verify/start (x-internal-secret)
-                     │        └─▶ Fetch repo (Octokit) + Groq code check + 3 questions
-                     │        └─▶ Save VerificationSession (MongoDB) -> return questions
-                     │
-                     ├─ 2. HTTP POST /api/verify/:sessionId/submit (x-internal-secret)
-                     │        └─▶ Grade answers (Groq) -> update MongoDB (PASSED / FAILED)
-                     │        └─▶ Publish Kafka event -> [github.verification.completed]
-                     │        └─▶ Return evaluation to Gateway/Browser immediately
-                     │
-                     └─ 3. Kafka @KafkaListener (topic: github.verification.completed)
-                              └─▶ Unlock skill / update milestone status in PostgreSQL
+Browser ──HTTP (JWT)──▶ Spring Boot Gateway (:8080)
+                           │
+                           ├─ Option A (Async Kafka - Recommended for AI steps):
+                           │    ├─ 1. Produce ──▶ [github.verification.requested]
+                           │    │        └─▶ Fetch repo/folder/file (Octokit) + Groq code check + 3 questions
+                           │    │        └─▶ Save VerificationSession (MongoDB)
+                           │    │        └─▶ Emit flat JSON ──▶ [github.verification.questions.generated]
+                           │    │
+                           │    └─ 2. Produce ──▶ [github.verification.submission.requested]
+                           │             └─▶ Grade answers (Groq, up to 3 attempts) + update MongoDB
+                           │             └─▶ Emit flat JSON ──▶ [github.verification.completed]
+                           │
+                           ├─ Option B (Sync HTTP with x-internal-secret):
+                           │    ├─ POST /api/verify/start
+                           │    ├─ GET  /api/verify/by-request/:requestId?userId=...
+                           │    ├─ GET  /api/verify/:sessionId?userId=...
+                           │    └─ POST /api/verify/:sessionId/submit  (also emits github.verification.completed on terminal PASSED/FAILED)
+                           │
+                           └─ Gateway @KafkaListener:
+                                ├─ [github.verification.questions.generated] ──▶ Update status store / return questions to UI
+                                └─ [github.verification.completed]           ──▶ Unlock skill / record attempt in PostgreSQL
 ```
 
 ---
@@ -41,28 +49,35 @@ Browser ──HTTP──▶ Spring Boot Gateway
 ```text
 github-verification-service/
 ├── src/
-│   ├── app.js                               # Express setup, Swagger, /api internal auth, DB + Kafka startup
+│   ├── app.js                               # Express setup, Swagger, /api internal auth, DB + Kafka startup/shutdown
 │   ├── config/
 │   │   ├── db.js                            # MongoDB connection
 │   │   └── swagger.js                       # OpenAPI 3.0 spec builder (scans src/routes/*.js)
 │   ├── controllers/
-│   │   └── verificationController.js        # startVerification, submitAnswers + Kafka emit
+│   │   └── verificationController.js        # startVerification, getVerificationByRequest/ById, submitAnswers
 │   ├── kafka/
-│   │   ├── client.js                        # Shared KafkaJS client
-│   │   ├── producer.js                      # connectProducer, publishEvent, disconnectProducer
+│   │   ├── client.js                        # Shared KafkaJS client + ensureTopicsExist()
+│   │   ├── consumer.js                      # Consumes verification.requested & submission.requested + DLT
+│   │   ├── producer.js                      # connectProducer, publishRaw, publishEvent, disconnectProducer
 │   │   └── topics.js                        # Topic constants
 │   ├── middlewares/
 │   │   ├── verifyInternalAuth.js            # Timing-safe x-internal-secret check
 │   │   └── verifyGithubWebhook.js           # HMAC-SHA256 signature verification (for future webhooks)
 │   ├── models/
-│   │   └── VerificationSession.js           # Mongoose schema for sessions, questions & evaluations
+│   │   └── VerificationSession.js           # Mongoose schema for sessions, questions, attempts & evaluations
 │   ├── routes/
-│   │   └── verificationRoutes.js            # POST /start, POST /:sessionId/submit (+ @openapi JSDoc)
+│   │   └── verificationRoutes.js            # POST /start, GET /by-request/:requestId, GET /:sessionId, POST /:sessionId/submit
 │   ├── services/
 │   │   ├── aiService.js                     # Groq code verification, question gen & answer grading
-│   │   └── githubService.js                 # Octokit snapshot fetcher (max 10 files / 20,000 chars)
+│   │   ├── githubService.js                 # Octokit fetcher (supports repo, folder, or single file; max 10 files / 20,000 chars)
+│   │   └── verificationService.js           # Idempotent session creation, 3-attempt evaluation & event builder
 │   └── utils/
-│       └── parseGithubUrl.js                # Parses https://github.com/owner/repo or owner/repo
+│       └── parseGithubUrl.js                # Parses repo owner/repo and optional /tree/<branch>/<path> or /blob/<branch>/<path>
+├── test/
+│   ├── github.targetPath.test.js            # URL parsing, path normalization & folder/file matching tests
+│   ├── kafka.consumer.test.js               # Unit tests for request & submission consumers + DLT
+│   ├── kafka.live.test.js                   # Live Docker Kafka round-trip test
+│   └── verification.attempts.test.js        # Unit tests for 3-attempt lifecycle & submissionId idempotency
 ├── .env.example
 └── package.json
 ```
@@ -85,32 +100,39 @@ GROQ_BASE_URL=https://api.groq.com/openai/v1
 GITHUB_TOKEN=
 KAFKA_BROKERS=localhost:9092
 KAFKA_CLIENT_ID=github-verification-service
+KAFKA_GROUP_ID=github-verification-group
 KAFKAJS_NO_PARTITIONER_WARNING=1
 ```
 
+> **Important:** `INTERNAL_API_KEY` must match the secret Spring Boot sends in the `x-internal-secret` HTTP header.
+
 ---
 
-## Running Locally
+## Running Locally & Testing
 
 ```bash
-# 1. Start Kafka + Redis from the repository root
+# 1. Start Kafka + Redis + Kafka UI from the repository root
 docker compose up -d
 
 # 2. Start github-verification-service
 cd services/github-verification-service
 npm install
 npm run dev
+
+# 3. Run unit & live Kafka tests
+npm test
 ```
 
 - **Health Check:** `GET http://localhost:3002/` → `{ "status": "ok", "service": "github-verification-service" }`
 - **Swagger UI:** `http://localhost:3002/api-docs`
 - **Raw OpenAPI JSON:** `http://localhost:3002/api-docs.json`
+- **Kafka UI:** `http://localhost:8085`
 
 ---
 
 ## HTTP API Contract (Spring Boot → Verification Service)
 
-All `/api/verify/*` routes require the internal auth header checked by `verifyInternalAuth.js` (always inject `userId` on the Spring Boot side from the authenticated JWT—never trust a `userId` from the browser):
+All `/api/verify/*` routes require the internal auth header checked by `verifyInternalAuth.js` (**always inject `userId` on the Spring Boot side from the authenticated JWT—never trust a `userId` from the browser**):
 
 ```http
 x-internal-secret: <INTERNAL_API_KEY>
@@ -125,18 +147,33 @@ Content-Type: application/json
 {
   "userId": "e7c2e0b1-4f32-4d2a-92b1-52643a60a7d9",
   "repoUrl": "https://github.com/developit/mitt",
-  "topicOrMilestone": "TypeScript event emitter"
+  "branch": "main",
+  "targetPath": "src",
+  "topicOrMilestone": "TypeScript event emitter",
+  "requestId": "req-gh-001",
+  "skillId": "44556677-8899-0011-2233-445566778899",
+  "skillSlug": "typescript-event-emitter"
 }
 ```
-- `userId` and `repoUrl` are **required**.
-- `topicOrMilestone` is optional (recommended for better relevance checks).
+- **Required:** `userId`, `repoUrl` (accepts `https://github.com/owner/repo`, `owner/repo`, `/tree/<branch>/<folder>`, or `/blob/<branch>/<file>`).
+- **Optional:**
+  - `targetPath` (aliases: `folderPath`, `filePath`): restricts the scan to a single file or folder (overrides any path parsed from `repoUrl`).
+  - `branch`: overrides the branch parsed from `repoUrl` or the repo default branch (pass explicitly if a branch name contains `/`, e.g. `feature/auth`).
+  - `topicOrMilestone`: recommended for relevance checking.
+  - `requestId`: idempotency key; duplicate `(userId, requestId)` returns `200 OK` with the existing session.
+  - `skillId`, `skillSlug`: metadata echoed back in Kafka events.
 
-**Response (`201 Created`):**
+**Response (`201 Created`, or `200 OK` on duplicate `requestId`):**
 ```json
 {
   "success": true,
   "sessionId": "67a1b2c3d4e5f67890123456",
+  "requestId": "req-gh-001",
+  "targetPath": "src",
   "status": "PENDING_QUIZ",
+  "attemptsUsed": 0,
+  "maxAttempts": 3,
+  "attemptsRemaining": 3,
   "verification": {
     "passedCodeCheck": true,
     "confidence": 0.92,
@@ -154,14 +191,24 @@ Content-Type: application/json
   ]
 }
 ```
-- If code verification fails (`passedCodeCheck: false`), `status` is `"CODE_REJECTED"` and `questions` is `[]`.
+- If code verification fails (`passedCodeCheck: false`), `status` is `"CODE_REJECTED"`, `attemptsRemaining` is `0`, and `questions` is `[]`.
 - `expectedAnswer` and `rubric` are stripped and stored only in MongoDB.
 
-**Error Codes:** `400` (missing/invalid input or no readable code files), `401` (invalid `x-internal-secret`), `500`/`502`.
+**Error Codes:** `400` (invalid input/URL/path traversal/no readable code files), `401` (invalid `x-internal-secret`), `404` (`targetPath` not found in repo), `500`/`502`.
 
 ---
 
-### 2. Submit & Evaluate User Answers
+### 2. Fetch Session by `requestId` or `sessionId`
+Use these endpoints when starting verification asynchronously over Kafka (or reloading an in-progress session):
+- `GET /api/verify/by-request/:requestId?userId=<uuid>` (or `x-user-id: <uuid>`)
+- `GET /api/verify/:sessionId?userId=<uuid>` (or `x-user-id: <uuid>`)
+
+**Response (`200 OK`):** Same shape as `/start` plus `evaluation` (`{ passed, score, feedback }`).
+**Error Codes:** `400` (missing `userId` or invalid `sessionId`), `401`, `403` (session belongs to another user), `404`.
+
+---
+
+### 3. Submit & Evaluate User Answers (Up to 3 Attempts)
 `POST /api/verify/:sessionId/submit`
 
 **Request Body:**
@@ -176,7 +223,11 @@ Content-Type: application/json
 }
 ```
 - `userId` is **required** and must match the session owner (`403 Forbidden` otherwise).
-- `userAnswers` must match `session.questions.length` (`3`), and session must be in `PENDING_QUIZ` (`400 Bad Request` otherwise).
+- `userAnswers` must match `session.questions.length` (`3`), and `session.status` must be `"PENDING_QUIZ"` (`400 Bad Request` otherwise).
+- **3-Attempt Lifecycle:**
+  - Passing (`evaluation.passed == true`) on attempt 1, 2, or 3 sets `status = "PASSED"`.
+  - Failing on attempt 1 or 2 keeps `status = "PENDING_QUIZ"` so the learner can retry (`attemptsRemaining` becomes `2` then `1`).
+  - Failing on attempt 3 sets `status = "FAILED"` (`attemptsRemaining: 0`), blocking further submissions on this session.
 
 **Response (`200 OK`):**
 ```json
@@ -184,6 +235,10 @@ Content-Type: application/json
   "success": true,
   "sessionId": "67a1b2c3d4e5f67890123456",
   "status": "PASSED",
+  "passed": true,
+  "attemptsUsed": 1,
+  "maxAttempts": 3,
+  "attemptsRemaining": 2,
   "evaluation": {
     "passed": true,
     "score": 85,
@@ -195,68 +250,306 @@ Content-Type: application/json
   }
 }
 ```
+- **Kafka emit from HTTP `/submit`:** Publishes to `github.verification.completed` only when the session reaches a terminal state (`PASSED` or `FAILED`).
 
 ### Session Status Lifecycle (`VerificationSession.js`)
-- `CODE_REJECTED`: Repository code did not pass the initial relevance check.
-- `PENDING_QUIZ`: 3 questions generated; awaiting user answers.
-- `PASSED`: User answers evaluated and passed.
-- `FAILED`: User answers evaluated and did not pass.
+- `CODE_REJECTED`: Repository/path code did not pass the initial relevance check.
+- `PENDING_QUIZ`: 3 questions generated; awaiting user answers (`attemptsUsed < 3`).
+- `PASSED`: User answers evaluated and passed (on attempt 1, 2, or 3).
+- `FAILED`: User exhausted all 3 attempts without passing.
 
 ---
 
-## Kafka Event Contract (Verification Service → Spring Boot)
+## Kafka Event Contract (Verification Service ↔ Spring Boot)
 
-Whenever `POST /api/verify/:sessionId/submit` saves an evaluation (`PASSED` or `FAILED`), `github-verification-service` publishes a domain event to Kafka.
+### Topics
+All topics are auto-created on startup by `github-verification-service` (3 partitions, replication factor 1), and should also be declared in Gateway's `KafkaTopicConfig`.
 
-| Setting | Value |
-| :--- | :--- |
-| **Topic** | `github.verification.completed` |
-| **Kafka Message Key** | `userId` (preserves per-user ordering across partitions) |
-| **Payload Format** | JSON string (envelope below) |
-| **Correlation ID** | `sessionId` (MongoDB `VerificationSession._id`) |
+| Topic | Producer | Consumer | Key | Payload Format |
+| :--- | :--- | :--- | :--- | :--- |
+| `github.verification.requested` | Spring Boot `gateway` | `github-verification-service` (`github-verification-group`) | `userId` | Flat JSON or envelope |
+| `github.verification.requested.dlt` | `github-verification-service` | Dead-letter monitor | `userId` / `"invalid-json"` / `"unknown"` | Envelope (`dlq.*`) |
+| `github.verification.questions.generated` | `github-verification-service` | Spring Boot `gateway` (`gateway-group`) | `userId` | Flat JSON (`PENDING_QUIZ`, `CODE_REJECTED`, or `FAILED`) |
+| `github.verification.submission.requested` | Spring Boot `gateway` | `github-verification-service` (`github-verification-group`) | `userId` | Flat JSON or envelope |
+| `github.verification.submission.requested.dlt` | `github-verification-service` | Dead-letter monitor | `userId` / `"invalid-json"` / `"unknown"` | Envelope (`dlq.*`) |
+| `github.verification.completed` | `github-verification-service` | Spring Boot `gateway` (`gateway-group`) | `userId` | Flat JSON (`PENDING_QUIZ`, `PASSED`, or `FAILED`) |
 
-### Event Payload Schema
+> **Partition Ordering:** Always use `userId` as the Kafka message key so all events for a learner stay ordered per partition.
+
+---
+
+### 1. Request Verification (`github.verification.requested`)
+Send flat JSON (no `__TypeId__` Java type headers):
 ```json
 {
-  "eventId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
-  "eventType": "github.verification.completed",
-  "version": 1,
-  "occurredAt": "2026-12-16T06:20:00.000Z",
-  "correlationId": "67a1b2c3d4e5f67890123456",
-  "payload": {
-    "sessionId": "67a1b2c3d4e5f67890123456",
-    "userId": "e7c2e0b1-4f32-4d2a-92b1-52643a60a7d9",
-    "repositoryFullName": "developit/mitt",
-    "branch": "main",
-    "commitSha": "abc1234def5678...",
-    "topicOrMilestone": "TypeScript event emitter",
-    "status": "PASSED",
-    "evaluation": {
-      "passed": true,
-      "score": 85,
-      "feedback": ["..."]
+  "requestId": "req-gh-001",
+  "userId": "e7c2e0b1-4f32-4d2a-92b1-52643a60a7d9",
+  "repoUrl": "https://github.com/developit/mitt",
+  "branch": "main",
+  "targetPath": "src",
+  "topicOrMilestone": "TypeScript event emitter",
+  "skillId": "44556677-8899-0011-2233-445566778899",
+  "skillSlug": "typescript-event-emitter"
+}
+```
+- **Idempotency:** Deduplicated by `(userId, requestId)` in MongoDB.
+
+### 2. Consume Questions (`github.verification.questions.generated`)
+Emitted as flat JSON after repo check & question generation (or failure):
+```json
+{
+  "requestId": "req-gh-001",
+  "sessionId": "67a1b2c3d4e5f67890123456",
+  "userId": "e7c2e0b1-4f32-4d2a-92b1-52643a60a7d9",
+  "skillId": "44556677-8899-0011-2233-445566778899",
+  "skillSlug": "typescript-event-emitter",
+  "repositoryFullName": "developit/mitt",
+  "branch": "main",
+  "commitSha": "abc1234def5678...",
+  "targetPath": "src",
+  "topicOrMilestone": "TypeScript event emitter",
+  "status": "PENDING_QUIZ",
+  "attemptsUsed": 0,
+  "maxAttempts": 3,
+  "attemptsRemaining": 3,
+  "verification": {
+    "passedCodeCheck": true,
+    "confidence": 0.92,
+    "summary": "Repository implements typed event emitter handlers.",
+    "detectedConcepts": ["TypeScript", "EventEmitter", "Generics"]
+  },
+  "questions": [
+    {
+      "id": "q1",
+      "question": "In src/index.ts, what happens when...",
+      "type": "mcq",
+      "options": ["Option A", "Option B", "Option C", "Option D"],
+      "referencedFile": "src/index.ts"
     }
-  }
+  ],
+  "errorMessage": null
 }
 ```
 
-### Spring Boot (`gateway`) Integration Notes
-1. **Kafka Config (`application.properties`):**
-   ```properties
-   spring.kafka.bootstrap-servers=${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
-   spring.kafka.consumer.group-id=gateway-group
-   spring.kafka.consumer.auto-offset-reset=earliest
-   spring.kafka.consumer.key-deserializer=org.apache.kafka.common.serialization.StringDeserializer
-   spring.kafka.consumer.value-deserializer=org.apache.kafka.common.serialization.StringDeserializer
-   ```
-2. **Consume with `@KafkaListener`:**
-   Use `StringDeserializer` + Jackson `ObjectMapper` (avoids Spring `__TypeId__` header mismatches with Node.js):
-   ```java
-   @KafkaListener(topics = "github.verification.completed", groupId = "gateway-group")
-   public void onGithubVerificationCompleted(String rawMessage) {
-       // 1. Parse envelope JSON -> extract payload (sessionId, userId, status, evaluation)
-       // 2. Make handler idempotent by sessionId / eventId before updating PostgreSQL
-       // 3. If status == "PASSED", mark milestone/repo verified or unlock skill in PostgreSQL
-   }
-   ```
-3. **Resilience:** `github-verification-service` saves to MongoDB *before* publishing to Kafka. If Kafka is momentarily unreachable, the HTTP response still returns `200 OK` and logs the Kafka publish error.
+### 3. Submit Answers via Kafka (`github.verification.submission.requested`)
+```json
+{
+  "submissionId": "sub-gh-001",
+  "sessionId": "67a1b2c3d4e5f67890123456",
+  "userId": "e7c2e0b1-4f32-4d2a-92b1-52643a60a7d9",
+  "userAnswers": [
+    "Answer 1",
+    "Answer 2",
+    "Answer 3"
+  ]
+}
+```
+- **Idempotency:** Deduplicated by `submissionId` inside `session.attempts[]` so Kafka retries never consume an extra attempt.
+
+### 4. Consume Evaluation Result (`github.verification.completed`)
+When triggered via Kafka (`github.verification.submission.requested`), emitted after **every** evaluated attempt (with `status`: `"PENDING_QUIZ"`, `"PASSED"`, or `"FAILED"`). When triggered via HTTP `POST /submit`, emitted on terminal states (`"PASSED"` or `"FAILED"`):
+```json
+{
+  "requestId": "req-gh-001",
+  "submissionId": "sub-gh-001",
+  "sessionId": "67a1b2c3d4e5f67890123456",
+  "userId": "e7c2e0b1-4f32-4d2a-92b1-52643a60a7d9",
+  "skillId": "44556677-8899-0011-2233-445566778899",
+  "skillSlug": "typescript-event-emitter",
+  "repositoryFullName": "developit/mitt",
+  "branch": "main",
+  "commitSha": "abc1234def5678...",
+  "targetPath": "src",
+  "topicOrMilestone": "TypeScript event emitter",
+  "status": "PASSED",
+  "passed": true,
+  "attemptsUsed": 1,
+  "maxAttempts": 3,
+  "attemptsRemaining": 2,
+  "evaluation": {
+    "passed": true,
+    "score": 85,
+    "feedback": ["..."]
+  },
+  "errorMessage": null
+}
+```
+*(Note: `submissionId` and `passed` are included on Kafka-triggered evaluations; HTTP-triggered terminal events omit `submissionId` and `passed`—check `event.evaluation().passed()` or `"PASSED".equals(event.status())`.)*
+
+---
+
+## Spring Boot (`gateway`) Wiring Guide
+
+This matches the existing Kafka & `RestClient` pattern used by `gateway` for `revision-roadmap-service` (`KafkaTopicConfig`, `RevisionRoadmapsClient`, `RoadmapKafkaProducer`, `RoadmapKafkaConsumer`).
+
+### 1. Configuration (`application.properties` & `.env`)
+```properties
+# GitHub Verification Service (Node.js)
+github.verification.service.base-url=${GITHUB_VERIFICATION_SERVICE_BASE_URL:http://localhost:3002}
+github.verification.service.internal-secret=${GITHUB_VERIFICATION_INTERNAL_SECRET:${ROADMAP_SERVICE_INTERNAL_SECRET:my-super-secret-internal-key}}
+
+# Kafka (already shared with revision-roadmap-service; ensure no __TypeId__ headers on Node topics)
+spring.kafka.bootstrap-servers=${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+spring.kafka.consumer.group-id=${KAFKA_CONSUMER_GROUP_ID:gateway-group}
+spring.kafka.consumer.auto-offset-reset=earliest
+```
+
+### 2. Declare Topics in `KafkaTopicConfig.java`
+Add these topic constants and `NewTopic` beans alongside `TOPIC_ROADMAP_REVISION_*`:
+```java
+public static final String TOPIC_GITHUB_VERIFICATION_REQUESTED = "github.verification.requested";
+public static final String TOPIC_GITHUB_VERIFICATION_REQUESTED_DLT = "github.verification.requested.dlt";
+public static final String TOPIC_GITHUB_VERIFICATION_QUESTIONS_GENERATED = "github.verification.questions.generated";
+public static final String TOPIC_GITHUB_VERIFICATION_SUBMISSION_REQUESTED = "github.verification.submission.requested";
+public static final String TOPIC_GITHUB_VERIFICATION_SUBMISSION_REQUESTED_DLT = "github.verification.submission.requested.dlt";
+public static final String TOPIC_GITHUB_VERIFICATION_COMPLETED = "github.verification.completed";
+
+@Bean
+public NewTopic githubVerificationRequestedTopic() {
+    return TopicBuilder.name(TOPIC_GITHUB_VERIFICATION_REQUESTED).partitions(3).replicas(1).build();
+}
+
+@Bean
+public NewTopic githubVerificationQuestionsGeneratedTopic() {
+    return TopicBuilder.name(TOPIC_GITHUB_VERIFICATION_QUESTIONS_GENERATED).partitions(3).replicas(1).build();
+}
+
+@Bean
+public NewTopic githubVerificationSubmissionRequestedTopic() {
+    return TopicBuilder.name(TOPIC_GITHUB_VERIFICATION_SUBMISSION_REQUESTED).partitions(3).replicas(1).build();
+}
+
+@Bean
+public NewTopic githubVerificationCompletedTopic() {
+    return TopicBuilder.name(TOPIC_GITHUB_VERIFICATION_COMPLETED).partitions(3).replicas(1).build();
+}
+```
+
+### 3. Java DTOs (`dto/githubverification/`)
+Use plain records/classes (Jackson deserializes the flat JSON directly):
+```java
+public record GithubVerificationRequestPayload(
+        String requestId,
+        String userId,
+        String repoUrl,
+        String branch,
+        String targetPath,
+        String topicOrMilestone,
+        String skillId,
+        String skillSlug
+) {}
+
+public record GithubVerificationQuestionDTO(
+        String id,
+        String question,
+        String type,
+        List<String> options,
+        String referencedFile
+) {}
+
+public record GithubCodeVerificationDTO(
+        boolean passedCodeCheck,
+        double confidence,
+        String summary,
+        List<String> detectedConcepts
+) {}
+
+public record GithubQuestionsGeneratedEvent(
+        String requestId,
+        String sessionId,
+        String userId,
+        String skillId,
+        String skillSlug,
+        String repositoryFullName,
+        String branch,
+        String commitSha,
+        String targetPath,
+        String topicOrMilestone,
+        String status,
+        int attemptsUsed,
+        int maxAttempts,
+        int attemptsRemaining,
+        GithubCodeVerificationDTO verification,
+        List<GithubVerificationQuestionDTO> questions,
+        String errorMessage
+) {}
+
+public record GithubSubmissionRequestPayload(
+        String submissionId,
+        String sessionId,
+        String userId,
+        List<String> userAnswers
+) {}
+
+public record GithubEvaluationDTO(
+        boolean passed,
+        int score,
+        List<String> feedback
+) {}
+
+public record GithubVerificationCompletedEvent(
+        String requestId,
+        String submissionId,
+        String sessionId,
+        String userId,
+        String skillId,
+        String skillSlug,
+        String repositoryFullName,
+        String branch,
+        String commitSha,
+        String targetPath,
+        String topicOrMilestone,
+        String status,
+        Boolean passed,
+        int attemptsUsed,
+        int maxAttempts,
+        int attemptsRemaining,
+        GithubEvaluationDTO evaluation,
+        String errorMessage
+) {}
+```
+
+### 4. Kafka Producer & Listeners (`services/githubverification/`)
+```java
+// Producer (send with key = userId for per-user ordering, and no __TypeId__ header)
+kafkaTemplate.send(KafkaTopicConfig.TOPIC_GITHUB_VERIFICATION_REQUESTED, payload.userId(), payload);
+kafkaTemplate.send(KafkaTopicConfig.TOPIC_GITHUB_VERIFICATION_SUBMISSION_REQUESTED, payload.userId(), payload);
+
+// Listeners
+@KafkaListener(
+        topics = KafkaTopicConfig.TOPIC_GITHUB_VERIFICATION_QUESTIONS_GENERATED,
+        groupId = "${spring.kafka.consumer.group-id:gateway-group}"
+)
+public void onQuestionsGenerated(GithubQuestionsGeneratedEvent event) {
+    // Store sessionId, status (PENDING_QUIZ / CODE_REJECTED / FAILED), attemptsRemaining & questions by requestId
+}
+
+@KafkaListener(
+        topics = KafkaTopicConfig.TOPIC_GITHUB_VERIFICATION_COMPLETED,
+        groupId = "${spring.kafka.consumer.group-id:gateway-group}"
+)
+public void onVerificationCompleted(GithubVerificationCompletedEvent event) {
+    // 1. Update status store by submissionId / sessionId (PENDING_QUIZ / PASSED / FAILED, score, feedback, attemptsRemaining)
+    // 2. If "PASSED".equalsIgnoreCase(event.status()) -> idempotently unlock/update skill mastery in PostgreSQL
+}
+```
+> **Type Headers Note:** Ensure `KafkaTemplate` does not emit `__TypeId__` headers (`spring.json.add.type.headers=false` or `StringSerializer` + `ObjectMapper`), and that consumer deserialization ignores `__TypeId__` headers (matching `RevisionRoadmapsKafkaIntegrationTest`).
+
+### 5. HTTP Client (`RestClient` with `x-internal-secret`)
+Use the same `JdkClientHttpRequestFactory` (`connectTimeout: 10s`, `readTimeout: 90s` for Groq calls) as `RevisionRoadmapsClient`:
+```java
+RestClient.builder()
+        .baseUrl(baseUrl) // http://localhost:3002
+        .requestFactory(requestFactory)
+        .defaultHeader("x-internal-secret", internalSecret)
+        .defaultHeader("Content-Type", MediaType.APPLICATION_JSON_VALUE)
+        .build();
+```
+- **Sync start:** `POST /api/verify/start`
+- **Poll/fetch session:** `GET /api/verify/by-request/{requestId}?userId={userId}` or `GET /api/verify/{sessionId}?userId={userId}`
+- **Sync submit:** `POST /api/verify/{sessionId}/submit`
+
+### 6. Resilience & Security Checklist
+1. **Always inject `userId` on the Spring Boot side** from `Authentication` / JWT—never accept `userId` from browser request bodies.
+2. **Make `@KafkaListener` handlers idempotent** by `sessionId` / `submissionId` / `requestId` before mutating PostgreSQL.
+3. **MongoDB before Kafka:** `github-verification-service` saves to MongoDB *before* publishing to Kafka. If Kafka briefly blips during HTTP `/submit`, `/submit` still returns `200 OK` and logs the publish error; Gateway can fall back to `GET /api/verify/{sessionId}?userId=...`.

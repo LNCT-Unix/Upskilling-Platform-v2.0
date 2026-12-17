@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { API_BASE_URL } from "../../api/config";
-import { clearAuthSession, getAuthToken, isAuthenticated } from "../../api/auth";
+import { apiFetch, clearAuthSession, getAuthToken, isAuthenticated } from "../../api/auth";
 
 const STORAGE_KEY = "roadmapCompletedTopics";
 // Remembers which "do you want a revised roadmap?" prompts the learner closed
@@ -20,7 +20,7 @@ function readDismissed() {
 // Returns an array (newest first), or null when the call failed, so callers
 // can keep whatever they already have instead of wiping it on a hiccup.
 async function fetchRevisionList(headers) {
-  const response = await fetch(`${API_BASE_URL}/revision-roadmaps/me`, {
+  const response = await apiFetch(`${API_BASE_URL}/revision-roadmaps/me`, {
     method: "GET",
     headers,
     credentials: "include",
@@ -77,7 +77,7 @@ export function useRoadmapData(track) {
       async (skillId) => {
         if (!skillId || !isAuthenticated()) return;
         try {
-          const response = await fetch(`${API_BASE_URL}/revision-roadmaps/milestone-failed`, {
+          const response = await apiFetch(`${API_BASE_URL}/revision-roadmaps/milestone-failed`, {
             method: "POST",
             headers: getAuthHeaders(),
             credentials: "include",
@@ -100,7 +100,7 @@ export function useRoadmapData(track) {
             const requestId = encodeURIComponent(body.requestId);
             for (let attempt = 0; attempt < 30; attempt++) {
               await new Promise((resolve) => window.setTimeout(resolve, 2000));
-              const statusRes = await fetch(
+              const statusRes = await apiFetch(
                   `${API_BASE_URL}/revision-roadmaps/status/${requestId}`,
                   {
                     method: "GET",
@@ -137,12 +137,12 @@ export function useRoadmapData(track) {
         };
         const trackQuery = `track=${encodeURIComponent(track)}`;
         const [roadmapRes, progressRes, revisionList] = await Promise.all([
-          fetch(`${API_BASE_URL}/roadmap?${trackQuery}`, {
+          apiFetch(`${API_BASE_URL}/roadmap?${trackQuery}`, {
             method: "GET",
             credentials: "include",
             headers,
           }),
-          fetch(`${API_BASE_URL}/roadmap/progress?${trackQuery}`, {
+          apiFetch(`${API_BASE_URL}/roadmap/progress?${trackQuery}`, {
             method: "GET",
             credentials: "include",
             headers,
@@ -248,7 +248,7 @@ export function useRoadmapData(track) {
         localStorage.setItem(storageKey, JSON.stringify(optimisticCompleted));
 
         try {
-          const response = await fetch(
+          const response = await apiFetch(
               `${API_BASE_URL}/roadmap/progress/${encodeURIComponent(topicKey)}?track=${encodeURIComponent(track)}`,
               {
                 method: "PUT",
@@ -294,7 +294,7 @@ export function useRoadmapData(track) {
           setResourceLoading(cacheKey);
           setResourceError("");
 
-          const response = await fetch(
+          const response = await apiFetch(
               `${API_BASE_URL}/roadmap/topics/${encodeURIComponent(topicKey)}/resources?type=${type}&track=${encodeURIComponent(track)}`,
               {
                 method: "GET",
@@ -349,7 +349,7 @@ export function useRoadmapData(track) {
         applyLocally(completedValue);
 
         try {
-          const response = await fetch(
+          const response = await apiFetch(
               `${API_BASE_URL}/revision-roadmaps/${encodeURIComponent(adaptationId)}/checklist`,
               {
                 method: "PATCH",
