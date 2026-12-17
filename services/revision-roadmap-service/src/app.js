@@ -44,11 +44,13 @@ const PORT = process.env.PORT || 3000;
 //connect kafka 
 connectDB()
   .then(async () => {
-    await connectProducer();
-    await startConsumer();
-
     const server = app.listen(PORT, () => {
       console.log(`Server is running on http://localhost:${PORT}`);
+    });
+
+    // Connect Kafka alongside HTTP so a group rebalance never blocks HTTP endpoints
+    Promise.all([connectProducer(), startConsumer()]).catch((err) => {
+      console.error("[Kafka] Failed to initialize:", err.message);
     });
 
     const shutdown = async () => {

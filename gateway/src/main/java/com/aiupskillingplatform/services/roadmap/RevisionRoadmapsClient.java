@@ -103,7 +103,11 @@ public class RevisionRoadmapsClient {
 
     private ResponseEntity<String> execute(Supplier<ResponseEntity<String>> call, String operation) {
         try {
-            return call.get();
+            ResponseEntity<String> upstream = call.get();
+            // Strip upstream CORS/hop-by-hop headers so Gateway's Spring Security CORS headers stay intact.
+            return ResponseEntity.status(upstream.getStatusCode())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(upstream.getBody());
         } catch (RestClientResponseException ex) {
             log.error("Node.js {} error: status={}, body={}", operation, ex.getStatusCode(), ex.getResponseBodyAsString());
             return ResponseEntity.status(ex.getStatusCode())

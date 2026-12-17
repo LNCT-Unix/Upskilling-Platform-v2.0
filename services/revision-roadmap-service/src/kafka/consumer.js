@@ -5,7 +5,7 @@ const { createOrGetMilestoneAdaptation } = require("../services/adaptationServic
 
 const consumer = kafka.consumer({
   groupId: process.env.KAFKA_GROUP_ID || "revision-roadmap-group",
-  sessionTimeout: 90000,
+  sessionTimeout: 30000,
   heartbeatInterval: 3000,
 });
 
@@ -124,8 +124,15 @@ async function startConsumer() {
   console.log(`[Kafka] Subscribed to ${TOPICS.ROADMAP_REVISION_REQUESTED}`);
 
   await consumer.run({
-    eachMessage: async ({ partition, message }) => {
-      await handleKafkaMessage({ partition, message });
+    eachMessage: async ({ partition, message, heartbeat }) => {
+      const heartbeatTimer = setInterval(() => {
+        heartbeat().catch(() => {});
+      }, 5000);
+      try {
+        await handleKafkaMessage({ partition, message });
+      } finally {
+        clearInterval(heartbeatTimer);
+      }
     },
   });
 }
