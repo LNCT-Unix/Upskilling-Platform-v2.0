@@ -130,12 +130,12 @@ public class GitHubVerificationService {
      */
     @Transactional
     public void handleCompletedEvent(GitHubVerificationCompletedEvent event) {
-        if (event == null || event.payload() == null || !hasText(event.payload().sessionId())) {
+        GitHubVerificationCompletedEvent.Payload payload = event != null ? event.resolvePayload() : null;
+        if (payload == null || !hasText(payload.sessionId())) {
             log.warn("Ignoring invalid github.verification.completed event: {}", event);
             return;
         }
 
-        GitHubVerificationCompletedEvent.Payload payload = event.payload();
         if (!statusStore.markEventProcessingIfNew(event.eventId(), payload.sessionId())) {
             log.debug("Skipping duplicate github.verification.completed eventId={} sessionId={}",
                     event.eventId(), payload.sessionId());
@@ -147,8 +147,9 @@ public class GitHubVerificationService {
                 payload.repositoryFullName(), payload.status());
 
         String registeredSkillSlug = statusStore.getRegisteredSkillSlug(payload.sessionId());
-        Skill matchedSkill = resolveSkillForCompletedEvent(registeredSkillSlug, payload.topicOrMilestone());
-        String resolvedSkillSlug = matchedSkill != null ? matchedSkill.getSlug() : registeredSkillSlug;
+        String eventSkillSlug = hasText(payload.skillSlug()) ? payload.skillSlug() : registeredSkillSlug;
+        Skill matchedSkill = resolveSkillForCompletedEvent(payload.skillId(), eventSkillSlug, payload.topicOrMilestone());
+        String resolvedSkillSlug = matchedSkill != null ? matchedSkill.getSlug() : eventSkillSlug;
         String skillStatus = null;
 
         if ("PASSED".equalsIgnoreCase(payload.status()) && matchedSkill != null && hasText(payload.userId())) {
@@ -301,11 +302,21 @@ public class GitHubVerificationService {
         return null;
     }
 
-    private Skill resolveSkillForCompletedEvent(String registeredSkillSlug, String topicOrMilestone) {
-        if (hasText(registeredSkillSlug)) {
-            Optional<Skill> byRegistered = skillRepository.findBySlugAndActiveTrue(registeredSkillSlug.trim().toLowerCase());
-            if (byRegistered.isPresent()) {
-                return byRegistered.get();
+    private Skill resolveSkillForCompletedEvent(String eventSkillId, String skillSlug, String topicOrMilestone) {
+        if (hasText(eventSkillId)) {
+            try {
+                Optional<Skill> byId = skillRepository.findByIdAndActiveTrue(UUID.fromString(eventSkillId.trim()));
+                if (byId.isPresent()) {
+                    return byId.get();
+                }
+            } catch (IllegalArgumentException ignored) {
+                // Fall back to slug lookup below.
+            }
+        }
+        if (hasText(skillSlug)) {
+            Optional<Skill> bySlug = skillRepository.findBySlugAndActiveTrue(skillSlug.trim().toLowerCase());
+            if (bySlug.isPresent()) {
+                return bySlug.get();
             }
         }
         if (hasText(topicOrMilestone)) {

@@ -263,4 +263,70 @@ class GitHubVerificationKafkaIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].sessionId").value(sessionId));
     }
+
+    @Test
+    void flatPublishRawKafkaEvent_UpdatesSkillMasteryAndStatusStore() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID skillId = UUID.randomUUID();
+        String sessionId = "67b1b2c3d4e5f67890129999";
+
+        User user = new User();
+        user.setId(userId);
+        user.setEmail("flat@example.com");
+
+        Skill skill = new Skill();
+        skill.setId(skillId);
+        skill.setSlug("java-streams");
+        skill.setName("Java Streams");
+        skill.setActive(true);
+
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(skillRepository.findByIdAndActiveTrue(skillId)).thenReturn(Optional.of(skill));
+        when(masteryRepository.findByUserIdAndSkillId(userId, skillId)).thenReturn(Optional.empty());
+        when(masteryRepository.save(any(UserSkillMastery.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        rawProducer = new DefaultKafkaProducerFactory<>(
+                KafkaTestUtils.producerProps(embeddedKafkaBroker),
+                new StringSerializer(),
+                new StringSerializer()
+        ).createProducer();
+
+        String flatJson = objectMapper.writeValueAsString(Map.ofEntries(
+                Map.entry("requestId", "req-" + UUID.randomUUID()),
+                Map.entry("sessionId", sessionId),
+                Map.entry("userId", userId.toString()),
+                Map.entry("skillId", skillId.toString()),
+                Map.entry("skillSlug", "java-streams"),
+                Map.entry("repositoryFullName", "developit/mitt"),
+                Map.entry("branch", "main"),
+                Map.entry("commitSha", "def5678"),
+                Map.entry("topicOrMilestone", "Java Streams"),
+                Map.entry("status", "PASSED"),
+                Map.entry("evaluation", Map.of("passed", true, "score", 92, "feedback", List.of("Solid")))
+        ));
+
+        rawProducer.send(new ProducerRecord<>(KafkaTopicConfig.TOPIC_GITHUB_VERIFICATION_COMPLETED, userId.toString(), flatJson)).get();
+        rawProducer.send(new ProducerRecord<>(KafkaTopicConfig.TOPIC_GITHUB_VERIFICATION_COMPLETED, userId.toString(), flatJson)).get();
+
+        long deadline = System.currentTimeMillis() + 10_000;
+        GitHubVerificationStatusResponse current = null;
+        while (System.currentTimeMillis() < deadline) {
+            try {
+                current = statusStore.getStatus(sessionId, userId);
+                if (current.kafkaSynced()) {
+                    break;
+                }
+            } catch (Exception ignored) {
+                // Wait until consumer processes record.
+            }
+            Thread.sleep(100);
+        }
+
+        assertNotNull(current);
+        assertTrue(current.kafkaSynced());
+        assertEquals("PASSED", current.status());
+        assertEquals("java-streams", current.skillSlug());
+        assertEquals("MASTERED", current.skillStatus());
+        verify(masteryRepository, times(1)).save(any(UserSkillMastery.class));
+    }
 }

@@ -5,8 +5,9 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.util.List;
 
 /**
- * Kafka envelope event published by github-verification-service to
- * {@code github.verification.completed}.
+ * Kafka event published by github-verification-service to
+ * {@code github.verification.completed}. Supports both flat JSON payloads
+ * (published via {@code publishRaw}) and wrapped envelope events ({@code payload}).
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record GitHubVerificationCompletedEvent(
@@ -15,16 +16,54 @@ public record GitHubVerificationCompletedEvent(
         Integer version,
         String occurredAt,
         String correlationId,
-        Payload payload
+        Payload payload,
+        String requestId,
+        String sessionId,
+        String userId,
+        String skillId,
+        String skillSlug,
+        String repositoryFullName,
+        String branch,
+        String commitSha,
+        String targetPath,
+        String topicOrMilestone,
+        String status,
+        Integer attemptsUsed,
+        Integer maxAttempts,
+        Integer attemptsRemaining,
+        String errorMessage,
+        Evaluation evaluation
 ) {
+
+    public Payload resolvePayload() {
+        if (payload != null) {
+            return payload;
+        }
+        return new Payload(
+                sessionId,
+                userId,
+                skillId,
+                skillSlug,
+                repositoryFullName,
+                branch,
+                commitSha,
+                targetPath,
+                topicOrMilestone,
+                status,
+                evaluation
+        );
+    }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Payload(
             String sessionId,
             String userId,
+            String skillId,
+            String skillSlug,
             String repositoryFullName,
             String branch,
             String commitSha,
+            String targetPath,
             String topicOrMilestone,
             String status,
             Evaluation evaluation

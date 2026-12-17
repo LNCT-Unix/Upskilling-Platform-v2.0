@@ -119,11 +119,11 @@ public class GitHubVerificationStatusStore {
             String resolvedSkillSlug,
             String skillStatus
     ) {
-        if (event == null || event.payload() == null || event.payload().sessionId() == null) {
+        GitHubVerificationCompletedEvent.Payload p = event != null ? event.resolvePayload() : null;
+        if (p == null || p.sessionId() == null) {
             return;
         }
         evictIfNeeded();
-        GitHubVerificationCompletedEvent.Payload p = event.payload();
         TrackedSession existing = sessions.get(p.sessionId());
         String ownerUserId = p.userId() != null && !p.userId().isBlank()
                 ? p.userId()
