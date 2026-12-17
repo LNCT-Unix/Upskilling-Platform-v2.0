@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowRight, Map as MapIcon } from "lucide-react";
 import { API_BASE_URL } from "../../api/config";
-import { clearAuthSession, getAuthToken } from "../../api/auth";
+import { apiFetch, clearAuthSession, getAuthToken } from "../../api/auth";
 import SkillCanvas from "./SkillCanvas";
 import useSkillQuestions from "./useSkillQuestions";
 import {
@@ -153,9 +153,8 @@ export default function SkillGraph({ onStartAssessment }) {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch(`${API_BASE_URL}/progress/tracks/${DEFAULT_TRACK_ID}/graph`, {
+      const response = await apiFetch(`${API_BASE_URL}/progress/tracks/${DEFAULT_TRACK_ID}/graph`, {
         method: "GET",
-        credentials: "include",
         headers: { "Content-Type": "application/json" },
         cache: "no-store",
       });

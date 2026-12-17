@@ -1,17 +1,16 @@
 import { useCallback, useState } from "react";
 import { API_BASE_URL } from "../../api/config";
-import { getAuthToken } from "../../api/auth";
+import { apiFetch, getAuthToken } from "../../api/auth";
 
 const QUESTION_COUNT = 5;
 const EMPTY_RESULT = { skillId: null, loading: false, error: null };
 
 // Asks the backend for a skill's questions and shapes each one for the assessment page.
 async function fetchQuestionsBySkill(skill) {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/skills/${encodeURIComponent(skill.id)}/questions`,
     {
       method: "GET",
-      credentials: "include",
       headers: {
         "Content-Type": "application/json",
       },

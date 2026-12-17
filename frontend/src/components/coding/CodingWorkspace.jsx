@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 
 import { API_BASE_URL } from "../../api/config";
+import { apiFetch } from "../../api/auth";
 
 import ProblemPanel from "./ProblemPanel";
 import CodeEditor from "./CodeEditor";
@@ -49,10 +50,9 @@ function CodingWorkspace({ track = "" }) {
         url.searchParams.set("track", selectedTrack);
       }
 
-      const response = await fetch(url.toString(), {
+      const response = await apiFetch(url.toString(), {
         method: "GET",
         signal,
-        credentials: "include",
         headers: {
           Accept: "application/json",
         },

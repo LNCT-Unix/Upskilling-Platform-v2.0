@@ -1,8 +1,18 @@
-// Centralized auth utility functions for user session management (HttpOnly cookie-based)
+// Centralized auth & API fetch utilities (HttpOnly cookie-based with CSRF + auto-refresh)
 import { API_BASE_URL } from "./config";
 
 const TOKEN_KEY = "token";
 const USER_KEY = "user";
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS", "TRACE"]);
+const NO_REFRESH_PATHS = [
+  "/auth/login",
+  "/auth/register",
+  "/auth/refresh",
+  "/auth/logout",
+  "/auth/oauth2/exchange",
+];
+
+let inFlightRefreshPromise = null;
 
 export function getAuthToken() {
   return null;
@@ -29,16 +39,144 @@ export function clearAuthSession() {
   localStorage.removeItem(USER_KEY);
 }
 
-export async function logoutSession() {
+export function getCsrfToken() {
+  if (typeof document === "undefined") return null;
+  const match = document.cookie
+    .split("; ")
+    .find((row) => row.startsWith("XSRF-TOKEN="));
+  return match ? decodeURIComponent(match.split("=").slice(1).join("=")) : null;
+}
+
+export async function ensureCsrfToken() {
+  const existing = getCsrfToken();
+  if (existing) return existing;
+
   try {
-    await fetch(`${API_BASE_URL}/auth/logout`, {
-      method: "POST",
+    await fetch(`${API_BASE_URL}/auth/csrf`, {
+      method: "GET",
       credentials: "include",
     });
+  } catch {
+    // Let the caller proceed; backend will enforce CSRF if required
+  }
+  return getCsrfToken();
+}
+
+function shouldSkipRefresh(input) {
+  const url = typeof input === "string" ? input : input?.url || "";
+  return NO_REFRESH_PATHS.some((path) => url.includes(path));
+}
+
+async function buildRequestInit(init = {}) {
+  const method = (init.method || "GET").toUpperCase();
+  const headers = new Headers(init.headers || {});
+
+  if (!SAFE_METHODS.has(method)) {
+    const csrfToken = await ensureCsrfToken();
+    if (csrfToken && !headers.has("X-XSRF-TOKEN")) {
+      headers.set("X-XSRF-TOKEN", csrfToken);
+    }
+  }
+
+  return {
+    ...init,
+    method,
+    headers,
+    credentials: "include",
+  };
+}
+
+export async function refreshSession() {
+  if (inFlightRefreshPromise) {
+    return inFlightRefreshPromise;
+  }
+
+  inFlightRefreshPromise = (async () => {
+    try {
+      const requestInit = await buildRequestInit({ method: "POST" });
+      const res = await fetch(`${API_BASE_URL}/auth/refresh`, requestInit);
+      if (res.ok) {
+        const user = await res.json().catch(() => null);
+        if (user && user.id) {
+          setAuthSession(null, user);
+        }
+        return true;
+      }
+      if (res.status === 409) {
+        // Another concurrent request/tab just rotated the refresh token and updated cookies.
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      inFlightRefreshPromise = null;
+    }
+  })();
+
+  return inFlightRefreshPromise;
+}
+
+export async function apiFetch(input, init = {}) {
+  const requestInit = await buildRequestInit(init);
+  const response = await fetch(input, requestInit);
+
+  if (response.status !== 401 || shouldSkipRefresh(input)) {
+    return response;
+  }
+
+  const refreshed = await refreshSession();
+  if (!refreshed) {
+    clearAuthSession();
+    if (
+      typeof window !== "undefined" &&
+      window.location.pathname !== "/login"
+    ) {
+      window.location.assign("/login");
+    }
+    return response;
+  }
+
+  const retryInit = await buildRequestInit(init);
+  return fetch(input, retryInit);
+}
+
+export async function logoutSession() {
+  try {
+    const requestInit = await buildRequestInit({ method: "POST" });
+    await fetch(`${API_BASE_URL}/auth/logout`, requestInit);
   } catch {
     // Ignore network errors on logout; still clear local user state
   } finally {
     clearAuthSession();
+  }
+}
+
+export async function logoutAllSessions() {
+  try {
+    const requestInit = await buildRequestInit({ method: "POST" });
+    await fetch(`${API_BASE_URL}/auth/logout-all`, requestInit);
+  } finally {
+    clearAuthSession();
+  }
+}
+
+export async function getActiveSessions() {
+  const res = await apiFetch(`${API_BASE_URL}/auth/sessions`);
+  if (!res.ok) {
+    throw new Error("Unable to load active sessions");
+  }
+  return res.json();
+}
+
+export async function revokeSession(sessionId) {
+  const res = await apiFetch(
+    `${API_BASE_URL}/auth/sessions/${encodeURIComponent(sessionId)}`,
+    { method: "DELETE" }
+  );
+  if (!res.ok) {
+    throw new Error("Unable to revoke session");
   }
 }
 
