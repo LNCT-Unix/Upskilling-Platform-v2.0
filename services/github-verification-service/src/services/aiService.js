@@ -3,7 +3,7 @@ import OpenAI from "openai";
 const AI_TIMEOUT_MS = 45000;
 const REQUIRED_QUESTION_COUNT = 3;
 const PASS_SCORE_THRESHOLD = 70;
-const ALLOWED_QUESTION_TYPES = new Set(["mcq", "short_answer"]);
+const ALLOWED_QUESTION_TYPES = new Set(["short_answer"]);
 const DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b";
 const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
 
@@ -134,7 +134,7 @@ const verificationAndQuestionsSchema = {
         properties: {
           id: { type: "string" },
           question: { type: "string" },
-          type: { type: "string", enum: ["mcq", "short_answer", "coding"] },
+          type: { type: "string", enum: ["short_answer"] },
           options: {
             type: "array",
             items: { type: "string" }
