@@ -42,7 +42,19 @@ services:
     depends_on:
       - kafka
     restart: unless-stopped
-
+  github-verification-service:
+    build:
+      context: ./services/github-verification-service
+    container_name: upskilling-github-verification
+    ports:
+      - "3002:3002"
+    env_file:
+      - ./services/github-verification-service/.env
+    environment:
+      KAFKA_BROKERS: kafka:29092
+    depends_on:
+      - kafka
+    restart: unless-stopped
 volumes:
   redis_data:
   kafka_data:
