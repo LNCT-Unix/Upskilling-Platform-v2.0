@@ -1,8 +1,6 @@
-import Docker from "dockerode";
+import { createDockerClient } from "./src/services/java.executor.js";
 
-const docker = new Docker({
-  socketPath: "//./pipe/docker_engine"
-});
+const docker = createDockerClient();
 
 async function main() {
   try {
@@ -14,6 +12,7 @@ async function main() {
     console.log("Operating system:", info.OperatingSystem);
   } catch (error) {
     console.error("Docker connection failed:", error);
+    process.exitCode = 1;
   }
 }
 

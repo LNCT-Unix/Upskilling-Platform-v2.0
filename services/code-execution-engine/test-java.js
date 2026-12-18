@@ -1,4 +1,4 @@
-import { executeJava } from "./src/services/java.executor";
+import { executeJava } from "./src/services/java.executor.js";
 
 async function main() {
   const code = `
