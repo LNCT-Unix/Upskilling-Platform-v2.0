@@ -1,6 +1,6 @@
 # octoByte — AI Upskilling Platform (v2.0)
 
-An adaptive technical upskilling platform that maps learner proficiency across a structured **Skill Directed Acyclic Graph (DAG)**, evaluates knowledge through **onboarding diagnostic assessments** and **8-question skill milestone tests**, tracks **skill unlock, mastery, and learning roadmap progress** in PostgreSQL, and uses a **Node.js + Google Gemini + MongoDB** microservice (`roadmap-service`) to generate targeted **milestone-failure recovery plans**.
+An adaptive technical upskilling platform that maps learner proficiency across a structured **Skill Directed Acyclic Graph (DAG)**, evaluates knowledge through **onboarding diagnostic assessments**, **8-question skill milestone tests**, and **coding practice workspaces**, verifies learner codebases via **GitHub repository analysis**, tracks progress in **PostgreSQL** (`V1`–`V35`), caches static structures in **Redis**, and orchestrates **Node.js + Groq LLM + MongoDB** microservices (`services/`) over **HTTP** and **Apache Kafka**.
 
 ---
 
@@ -24,52 +24,71 @@ An adaptive technical upskilling platform that maps learner proficiency across a
 
 ## System Architecture
 
-The platform connects a React 19 SPA (`frontend/`), a Spring Boot 4.1.2 Gateway (`gateway/`), PostgreSQL with Flyway (`V1`–`V28`), and an internal Node.js/Express 5 + MongoDB + Google Gemini service (`roadmap-service/`):
+> Full Sprint 3 architecture details, subsystem breakdowns, and remaining hardening targets: [Documentation/SystemDesign.md](Documentation/SystemDesign.md).
+
+The platform connects a React 19 SPA (`frontend/`), a Spring Boot 4.1.2 Gateway (`gateway/`), PostgreSQL with Flyway (`V1`–`V35`), Redis 7 (`:6379`), Apache Kafka 3.9.0 (`:9092`), and internal Node.js/Express 5 microservices under `services/` (`revision-roadmap-service`, `github-verification-service`, and the scaffolded `code-execution-engine`):
 
 ```mermaid
 flowchart TB
     User(["Learner / Browser"])
-    GH(["GitHub OAuth2 & Webhooks"])
+    GH(["GitHub OAuth2 & Public Repos API"])
+    Groq(["Groq LLM\n(openai/gpt-oss-20b)"])
 
     subgraph FE["Frontend — React 19 + Vite 6 + Tailwind v4 (:5173)"]
-        Router["React Router v7\n/, /login, /signup, /oauth2/callback,\n/dashboard, /assessment, /skills,\n/roadmap, /profile, /github-connect,\n/milestone-assessment/:skillId"]
-        Proxy["Vite Dev Proxy\n/api/* -> 127.0.0.1:8080"]
+        Router["React Router v7\n/, /login, /signup, /oauth2/callback,\n/dashboard, /assessment, /skills,\n/roadmap, /profile, /github-connect,\n/milestone-assessment/:skillId,\n/coding-workspace/:skillId"]
+        Proxy["Vite Dev Proxy\n/api/* -> 127.0.0.1:8080\n(HttpOnly Cookies + XSRF-TOKEN)"]
     end
 
     subgraph GW["Gateway API — Spring Boot 4.1.2 / Java 21 (:8080)"]
-        Sec["Spring Security\nJWT Filter (HS256) + GitHub OAuth2 Client"]
-        AuthCtrl["AuthController\n/api/auth/* & /oauth2/*"]
-        GraphCtrl["SkillGraphController, SkillDependencyController,\nRoadmapController, SkillQuestionController"]
-        AssessCtrl["AssessmentController\n/api/tracks/{trackSlug}/assessment/*"]
+        Sec["Spring Security\nJwtAuthenticationFilter + CSRF + GitHub OAuth2"]
+        AuthCtrl["AuthController + UserSessionService\n/api/auth/* (register, login, refresh, logout, sessions)"]
+        GraphCtrl["SkillGraphController, RoadmapController,\nSkillQuestionController, AssessmentController"]
         RoadCtrl["RoadmapPageController & MilestoneController\n/api/roadmap/*, /api/milestones/*"]
-        RevCtrl["RevisionRoadmapsController\n/api/revision-roadmaps/*"]
-        HealthCtrl["GeneralController\n/api/health"]
+        RevCtrl["RevisionRoadmapsController\n/api/revision-roadmaps/* (202 Accepted + Polling)"]
+        GHCtrl["GitHubRepositoryController & GitHubVerificationController\n/api/github/repository, /api/github/verify/*"]
+        CodeCtrl["CodeVerificationController\n/api/code-verification/verify (501 Scaffolded)"]
     end
 
-    subgraph RS["Roadmap Service — Node.js / Express 5 (:3000)"]
-        IntAuth["verifyInternalAuth\n(x-internal-secret)"]
-        AdaptCtrl["roadmapController\n/api/roadmaps/milestone-failed,\n/adaptations/me, /adaptations/:id/checklist"]
-        WebhookCtrl["github.controller\nPOST /api/webhooks/github"]
-        Gemini["@google/genai\n(gemini-2.5-flash)"]
+    subgraph INFRA["Caching & Event Bus (docker-compose.yml)"]
+        Redis[("Redis 7 (:6379)\nSkill Graph, Roadmap Structure,\nUser Auth Cache")]
+        Kafka[["Apache Kafka 3.9.0 (:9092)\n+ Kafka UI (:8085)"]]
+    end
+
+    subgraph SVC["Internal Microservices (services/)"]
+        RevSvc["revision-roadmap-service (:3000)\nExpress 5 + x-internal-secret + Kafka"]
+        GHVerSvc["github-verification-service (:3002)\nExpress 5 + Octokit + x-internal-secret + Kafka"]
+        CodeExec["code-execution-engine (Scaffolded)\nTypeScript + dockerode (Java 21 Sandbox)"]
     end
 
     subgraph DB["Data Stores"]
-        PG[("PostgreSQL + Flyway (V1–V28)\nusers, tracks, skills, skill_dependencies,\nquestions, milestone_*, roadmap_*,\ncategories, steps, topics, resources,\ngithub_accounts, linked_repositories")]
-        MG[("MongoDB (Mongoose)\nmilestone_adaptations")]
+        PG[("PostgreSQL + Flyway (V1–V35)\nusers, user_sessions, tracks, skills,\nskill_dependencies, questions, milestone_*,\ncategories/steps/topics/resources,\ncoding_questions, user_track_repositories")]
+        MG[("MongoDB (Mongoose)\nmilestone_adaptations,\nverificationsessions")]
     end
 
-    User --> Router
-    Router --> Proxy
-    Proxy --> Sec
-    GH -. "OAuth2" .-> Sec
-    GH -. "Webhook Push" .-> WebhookCtrl
-    Sec --> AuthCtrl & GraphCtrl & AssessCtrl & RoadCtrl & RevCtrl & HealthCtrl
-    AuthCtrl & GraphCtrl & AssessCtrl & RoadCtrl --> PG
-    RoadCtrl -- "On milestone fail" --> IntAuth
-    RevCtrl -- "x-internal-secret" --> IntAuth
-    IntAuth --> AdaptCtrl
-    AdaptCtrl --> Gemini
-    AdaptCtrl --> MG
+    User <--> Router <--> Proxy <--> Sec
+    GH <-. "OAuth2 Login" .-> Sec
+    Sec <--> AuthCtrl & GraphCtrl & RoadCtrl & RevCtrl & GHCtrl & CodeCtrl
+
+    Sec <-. "Auth Cache (Read / Evict)" .-> Redis
+    GraphCtrl & RoadCtrl <-. "Graph & Roadmap Cache\n(Read / Populate)" .-> Redis
+    AuthCtrl & GraphCtrl & RoadCtrl & GHCtrl <--> PG
+
+    RevCtrl -- "Publish roadmap.revision.requested" --> Kafka
+    Kafka -- "Consume request" --> RevSvc
+    RevSvc -- "Publish roadmap.revision.completed" --> Kafka
+    Kafka -- "Consume completion" --> RevCtrl
+    RevSvc <-- "Prompt / Structured Plan" --> Groq
+    RevSvc <-- "Read / Write milestone_adaptations" --> MG
+    RevCtrl <-. "GET /me, PATCH /checklist\n(x-internal-secret)" .-> RevSvc
+
+    GHCtrl <-- "POST /api/verify/start & /:id/submit\n(x-internal-secret)" --> GHVerSvc
+    GHVerSvc <-- "Octokit Repo Snapshot" --> GH
+    GHVerSvc <-- "Code Check / Q&A / Grading" --> Groq
+    GHVerSvc <-- "Read / Write verificationsessions" --> MG
+    GHVerSvc -- "Publish github.verification.completed" --> Kafka
+    Kafka -- "Consume verification event" --> GHCtrl
+
+    CodeCtrl <-. "Planned Integration" .-> CodeExec
 ```
 
 ---
@@ -79,72 +98,50 @@ flowchart TB
 ```text
 Upskilling-Platform-v2.0/
 ├── Readme.md
-├── ROADMAP_INTEGRATION_HANDOVER.md     # Superseded initial integration handover (archived context)
-├── package.json                        # Root mongoose dependency
-├── run.ps1 & run.bat                   # Windows automated launcher (gateway + frontend + Cloudflare tunnels)
+├── docker-compose.yml                    # Redis 7 (:6379), Apache Kafka 3.9.0 (:9092), Kafka UI (:8085)
 ├── Documentation/
-│   ├── Database/
-│   │   └── database-er-diagram.png
+│   ├── SystemDesign.md                   # Updated Sprint 3 System Design & architecture diagrams
+│   ├── FeatureArchitectureGuide.md
+│   ├── Database/database-er-diagram.png
 │   ├── Frontend/
 │   │   ├── Authentication Flowchart.png
 │   │   └── flowFrontend.png
 │   └── Gateway/
 │       ├── AssessmentArchitecture.md
 │       ├── Auth architectural flow.png
-│       └── IrtAssessment.md
-├── frontend/                           # React 19 + Vite 6 + Tailwind CSS v4 SPA
-│   ├── vite.config.js                  # Proxies /api -> http://127.0.0.1:8080; Vitest jsdom config
-│   ├── .env                            # Local Vite config (e.g. VITE_API_BASE_URL)
+│       ├── IrtAssessment.md
+│       └── ROADMAP_INTEGRATION_HANDOVER.md
+├── frontend/                             # React 19 + Vite 6 + Tailwind CSS v4 SPA
+│   ├── vite.config.js                    # Proxies /api -> http://127.0.0.1:8080; Vitest jsdom config
 │   └── src/
-│       ├── App.jsx                     # Lazy-loaded routes & AppLayout shell
-│       ├── api/
-│       │   ├── config.js               # API_BASE_URL (VITE_API_BASE_URL || "/api")
-│       │   ├── auth.js                 # localStorage JWT ("token") & user ("user") helpers
-│       │   └── skillQuestions.js       # Cached GET /api/skills/{id}/questions?limit=5 helper
-│       ├── components/
-│       │   ├── landing/Landing.jsx
-│       │   ├── auth/{Login,Signup,OAuthCallback}.jsx
-│       │   ├── layout/{AppLayout,Navbar}.jsx
-│       │   ├── dashboard/Dashboard.jsx
-│       │   ├── assessment/{Assessment,MilestoneAssessment}.jsx
-│       │   ├── skillgraph/SkillGraph.jsx
-│       │   ├── roadmap/{roadmap,roadmapData}.js(x)
-│       │   ├── profile/profile.jsx
-│       │   └── github/GitHubConnect.jsx
-│       └── test/                       # Vitest + React Testing Library specs
-├── gateway/                            # Java 21 + Spring Boot 4.1.2 REST Gateway
+│       ├── App.jsx                       # Lazy-loaded routes & AppLayout shell
+│       ├── api/                          # config.js, auth.js (HttpOnly cookies + CSRF + auto-refresh)
+│       ├── components/                   # landing, auth, layout, dashboard, assessment, skillgraph, roadmap, coding, profile, github
+│       ├── services/codingService.js
+│       ├── pages/legal/                  # PrivacyPolicy, TermsOfService, CookiePolicy
+│       └── test/                         # Vitest + React Testing Library specs
+├── gateway/                              # Java 21 + Spring Boot 4.1.2 REST Gateway
 │   ├── pom.xml
-│   ├── FRONTEND_GATEWAY_API_DOCS.md    # Authoritative Gateway REST API spec for frontend
+│   ├── Dockerfile & docker-entrypoint.sh
 │   └── src/
 │       ├── main/java/com/aiupskillingplatform/
-│       │   ├── config/                 # FlywayConfig, JacksonConfig, RequestLoggingFilter
-│       │   ├── controllers/            # General, auth, dag, IrtAssessment, milestone, roadmap
-│       │   ├── dto/                    # auth, dag, assessment, milestone, roadmap, revisionroadmaps
-│       │   ├── entities/               # JPA entities (including GitHubAccount, LinkedRepository, Milestone*)
-│       │   ├── enums/                  # Role (USER, ADMIN), UserStatus
-│       │   ├── repositories/           # Spring Data JPA repositories
-│       │   ├── security/               # SecurityConfig, JwtAuthenticationFilter, CustomUserDetailsService
-│       │   └── services/               # auth (incl. GitHub OAuth2), dag, assessment, milestone, roadmap
+│       │   ├── config/                   # CacheConfig (Redis), KafkaConfig, OpenApiConfig, FlywayConfig, JacksonConfig
+│       │   ├── controllers/              # auth, CodeVerification, dag, github, IrtAssessment, milestone, roadmap
+│       │   ├── dto/                      # auth, codeverification, dag, assessment, github, milestone, roadmap, revisionroadmaps
+│       │   ├── entities/                 # JPA entities (incl. UserSession, GitHubRepository, CodingQuestion, Milestone*)
+│       │   ├── enums/                    # Role (USER, ADMIN), UserStatus, Difficulty
+│       │   ├── repositories/             # Spring Data JPA repositories
+│       │   ├── security/                 # SecurityConfig, JwtAuthenticationFilter, CachedUserLookupService
+│       │   └── services/                 # auth (incl. UserSessionService), CodeVerification, dag, github, assessment, milestone, roadmap
 │       ├── main/resources/
 │       │   ├── application.properties
 │       │   ├── .env.example
-│       │   └── db/migration/           # Flyway SQL migrations V1 through V28
-│       └── test/java/com/aiupskillingplatform/controllers/dag/ & services/dag/
-└── roadmap-service/                    # Express 5 + Mongoose + Google Gemini microservice (:3000)
-    ├── Readme.md
-    ├── documentation.md                # Spring Boot <-> roadmap-service integration contract
-    ├── package.json
-    ├── .env.example
-    ├── src/
-    │   ├── app.js                      # Express app, /api/webhooks mount, /api internal auth, DB startup
-    │   ├── config/db.js                # MongoDB connection helper
-    │   ├── controllers/roadmapController.js
-    │   ├── middlewares/{verifyInternalAuth,validateRoadmapRequest}.js
-    │   ├── models/MilestoneAdaptation.js
-    │   ├── routes/roadmapRoutes.js
-    │   ├── services/aiService.js       # Gemini structured output + URL/checklist sanitization
-    │   └── webhooks/github.{routes,controller,service}.js
-    └── test/milestoneAdaptation.test.js
+│       │   └── db/migration/             # Flyway SQL migrations V1 through V35
+│       └── test/java/com/aiupskillingplatform/
+└── services/
+    ├── revision-roadmap-service/         # Express 5 + Mongoose + Groq + Kafka (:3000)
+    ├── github-verification-service/      # Express 5 + Octokit + Mongoose + Groq + Kafka (:3002)
+    └── code-execution-engine/            # TypeScript + Express 5 + dockerode Java sandbox (scaffolded)
 ```
 
 ---
@@ -153,10 +150,10 @@ Upskilling-Platform-v2.0/
 
 ### 1. Authentication, GitHub OAuth2 & Frontend Routing
 
-- **Email/Password Registration (`POST /api/auth/register`)**: Assigns `Role.USER` and `UserStatus.ACTIVE` with BCrypt (cost 12) password hashing.
-- **Email/Password Login (`POST /api/auth/login`)**: Validates credentials (blocking passwordless GitHub accounts with a prompt to continue with GitHub) and issues a signed HS256 JWT (`jwt.expiration-ms`, default `864000000` ms / 10 days in `application.properties`, `86400000` ms / 24h in `.env.example`).
-- **GitHub OAuth2 Login**: `GET /oauth2/authorization/github` delegates to `GitHubOAuth2UserService` (loads/creates user by `githubId` using primary verified GitHub email) and `GitHubOAuth2SuccessHandler` (stores a 120-second single-use exchange code in `HttpSession` and redirects to `/oauth2/callback?code=...`). `OAuthCallback.jsx` posts the code with `credentials: "include"` to `POST /api/auth/oauth2/exchange` to receive `{ accessToken, tokenType: "Bearer", user }`.
-- **Frontend Session**: Stored in `localStorage` under keys `token` and `user` (`frontend/src/api/auth.js`) and sent via `Authorization: Bearer <token>`.
+- **Email/Password Registration (`POST /api/auth/register`)**: Normalizes email, assigns `Role.USER` and `UserStatus.ACTIVE` with BCrypt (cost 12) password hashing, uses `saveAndFlush()` + `DataIntegrityViolationException` handling to safely reject concurrent duplicate-email signups with `409 Conflict`, and evicts `user-auth` Redis cache.
+- **Email/Password Login (`POST /api/auth/login`)**: Validates credentials (blocking passwordless GitHub accounts with a prompt to continue with GitHub), creates a `user_sessions` record (`V34`), and sets HttpOnly `access_token` and rotating `refresh_token` cookies (`path=/api/auth/refresh`).
+- **GitHub OAuth2 Login**: `GET /oauth2/authorization/github` delegates to `GitHubOAuth2UserService` and `GitHubOAuth2SuccessHandler` (stores a 120-second single-use exchange code in `HttpSession` and redirects to `/oauth2/callback?code=...`). `OAuthCallback.jsx` posts the code with `credentials: "include"` to `POST /api/auth/oauth2/exchange` to receive HttpOnly session cookies and `{ id, email, fullName, username, role }`.
+- **Frontend Session & Auto-Refresh (`frontend/src/api/auth.js`)**: Auth tokens reside exclusively in HttpOnly cookies (non-sensitive display `user` profile metadata is cached in `localStorage`). Mutating requests automatically fetch/attach `X-XSRF-TOKEN` (`GET /api/auth/csrf`), and `401` responses trigger deduplicated `POST /api/auth/refresh` token rotation. Supports `/api/auth/sessions`, `/api/auth/logout`, and `/api/auth/logout-all`.
 
 ```mermaid
 sequenceDiagram
@@ -170,19 +167,19 @@ sequenceDiagram
         Learner->>UI: Submit email + password
         UI->>API: POST /api/auth/login
         API->>Auth: login(LoginRequest)
-        Auth->>DB: findByEmail & verify BCrypt + ACTIVE
-        Auth-->>UI: 200 OK { accessToken, tokenType: "Bearer", user }
+        Auth->>DB: findByEmail, verify BCrypt + ACTIVE & create user_sessions row
+        Auth-->>UI: 200 OK (Set-Cookie: access_token, refresh_token) + UserResponse
     else GitHub OAuth2 Login
         Learner->>UI: Click "Continue with GitHub"
         UI->>API: GET /oauth2/authorization/github
         API->>Auth: GitHubOAuth2UserService.loadUser()
         Auth->>DB: findByGithubId / create User (github_id, Role.USER)
         Auth-->>UI: 302 Redirect -> /oauth2/callback?code=<uuid>
-        UI->>API: POST /api/auth/oauth2/exchange { code } (with session cookie)
-        API-->>UI: 200 OK { accessToken, tokenType: "Bearer", user }
+        UI->>API: POST /api/auth/oauth2/exchange { code } (with session cookie + XSRF-TOKEN)
+        API-->>UI: 200 OK (Set-Cookie: access_token, refresh_token) + UserResponse
     end
 
-    UI->>UI: setAuthSession(token, user) in localStorage
+    UI->>UI: setAuthSession(null, user) in localStorage (display metadata only)
     UI->>Learner: Navigate to /dashboard
 ```
 
@@ -203,11 +200,13 @@ flowchart LR
         Dash --> Roadmap["/roadmap"]
         Dash --> Profile["/profile"]
         Dash --> GHConn["/github-connect"]
-        Skills -- "Take Assessment / Quick Test" --> Milestone["/milestone-assessment/:skillId"]
+        Skills -- "Take Quick Test" --> Milestone["/milestone-assessment/:skillId\n(or /MilestoneAssessment)"]
         Roadmap -- "Take Quiz" --> Milestone
         Assess -- "skillId/skill query param" --> Milestone
+        Dash --> Legal["/privacy-policy, /terms-of-service,\n/cookie-policy"]
     end
 
+    Roadmap -- "Take Test" --> Coding["/coding-workspace/:skillId\n(Full-Screen CodingWorkspace)"]
     Wildcard["* (Unknown Route)"] -. "Navigate replace" .-> Root
 ```
 
@@ -218,10 +217,9 @@ flowchart LR
 The `backend-development` track (`10000000-0000-0000-0000-000000000001`) is seeded via Flyway migrations (`V2`–`V5`) with **6 categories**, **33 active skills**, and **30 directed prerequisite edges**.
 
 `SkillGraphService` validates that the track exists and is active, then computes a deterministic topological order using **Kahn's algorithm** backed by a `PriorityQueue` ordered by `(sortOrder, name)`.
-- `GET /api/tracks/{trackId}/graph` (public): Returns `nodes` with `status: null` and `masteryScore: null`.
+- `GET /api/tracks/{trackId}/graph` (public, Redis-cached): Returns `nodes` with `status: null` and `masteryScore: null`.
 - `GET /api/progress/tracks/{trackId}/graph` (authenticated): Merges `user_skill_mastery` (`status` defaulting to `"LOCKED"`, `masteryScore` defaulting to `0.0`).
-- `GET /api/dependencies/skills/{skillId}/prerequisites` (authenticated): Returns active prerequisite skills for a skill.
-- `GET /api/skills/{skillId}/questions?limit=5` (authenticated): Returns up to `limit` active milestone questions (`id`, `questionText`, `options`, `difficulty`) for the Skill Graph quick-preview modal.
+- `GET /api/skills/{skillId}/questions` (authenticated): Returns 5 active milestone questions (`id`, `questionText`, `options`, `correctAnswer`, `difficulty`) for the Skill Graph Quick Test flow (`PATCH /api/skills/{skillId}/unlock` unlocks on pass).
 
 ```mermaid
 flowchart TD
@@ -243,7 +241,7 @@ flowchart TD
 
 ### 3. Onboarding Diagnostic Assessment Flow
 
-`AssessmentController` exposes `GET /api/tracks/{trackSlug}/assessment/start` and `POST /api/tracks/{trackSlug}/assessment/answers`. Although `/api/tracks/**` passes the Spring Security URL matcher, `AssessmentService.currentUser(auth)` enforces an authenticated user (`401 UNAUTHORIZED` for anonymous requests).
+`AssessmentController` exposes `GET /api/tracks/{trackSlug}/assessment/start` and `POST /api/tracks/{trackSlug}/assessment/answers`. `SecurityConfig` permits only `/api/tracks/*/graph`, so `/api/tracks/{trackSlug}/assessment/**` requires an authenticated session (`401 UNAUTHORIZED` otherwise).
 
 For `backend-development`, the assessment evaluates a curated **12-skill sequence**:
 `variables-data-types` → `classes-objects` → `list-set-map` → `relational-database-concepts` → `how-internet-works` → `spring-framework-ioc` → `operators-expressions` → `encapsulation` → `hashmap-internals` → `sql-fundamentals` → `client-server-architecture` → `dependency-injection-spring-beans`
@@ -270,9 +268,10 @@ sequenceDiagram
         Svc->>DB: Lookup Question & linked Skill
         Svc->>Svc: Grade answer (case-insensitive trim match)
         alt Answer is correct
-            Svc->>DB: unlockIfLocked(user, skill) -> status = "UNLOCKED"
+            Svc->>Svc: skillQuestionService.unlockSkill(user, skill) -> status = "UNLOCKED"
         end
-        Svc->>DB: buildStep(slugs, answeredIndex + 1, difficulty, user)
+        Svc->>Svc: normalizeDifficulty(currentDifficulty, correct)
+        Svc->>DB: buildStep(slugs, answeredIndex + 1, nextDifficulty, user)
         Svc-->>UI: AnswerResultResponse { correct, correctAnswer, explanation, next }
     end
 
@@ -283,50 +282,57 @@ sequenceDiagram
 
 ---
 
-### 4. Static Learning Roadmap, Milestone Tests & AI Recovery Flow
+### 4. Static Learning Roadmap, Milestone Tests & Async AI Recovery Flow
 
-The learning roadmap curriculum (`categories`, `steps`, `topics`, `resources`) and per-topic completion (`user_progress`) are stored in PostgreSQL (`V20`, plus `V13`–`V19` and skill-level `skill_roadmaps`/`roadmap_nodes` from `V12`). When a learner completes a roadmap step or picks a skill from the Skill Graph, they take an **8-question Milestone Test** (`PASS_SCORE_THRESHOLD = 6` / `75%`):
+The learning roadmap curriculum (`categories`, `steps` linked 1:1 to `skills` via `V30`, `topics`, `resources`) and per-topic completion (`user_progress`) are stored in PostgreSQL (`V20`, `V29`–`V30`) and cached in Redis (`12h` TTL). When a learner completes a roadmap step or picks a skill from the Skill Graph, they take an **8-question Milestone Test** (`PASS_SCORE_THRESHOLD = 6` / `75%`). On failure, the Gateway publishes a revision request over **Apache Kafka** (`roadmap.revision.requested`), which `services/revision-roadmap-service` (`:3000`) consumes to generate a targeted **Groq LLM** recovery plan stored in MongoDB (`milestone_adaptations`), emitting `roadmap.revision.completed` back to the Gateway:
 
 ```mermaid
 flowchart LR
-    UI["Frontend\n(Roadmap.jsx & MilestoneAssessment.jsx)"]
+    UI["Frontend\n(roadmap.jsx, MilestoneAssessment.jsx)"]
     GW["Gateway\n(RoadmapPageController, MilestoneController,\nRevisionRoadmapsController)"]
     PG[("PostgreSQL\ncategories/steps/topics/resources,\nuser_progress, milestone_*, user_skill_mastery")]
-    RS["roadmap-service (:3000)\nverifyInternalAuth -> roadmapController"]
-    Gem["Google Gemini\n(gemini-2.5-flash)"]
+    K[["Apache Kafka\nroadmap.revision.requested / .completed / .dlt"]]
+    RS["services/revision-roadmap-service (:3000)\nKafka Consumer/Producer + verifyInternalAuth"]
+    Groq["Groq LLM\n(openai/gpt-oss-20b)"]
     MG[("MongoDB\nmilestone_adaptations")]
 
-    UI -- "GET/PUT /api/roadmap*" --> GW --> PG
-    UI -- "POST /api/milestones/start\nPATCH answers / POST submit" --> GW
-    GW -- "Grade 8 questions" --> PG
-    GW -- "score >= 6: UNLOCKED + mastery_score" --> PG
-    GW -- "score < 6: POST /api/roadmaps/milestone-failed\n(x-internal-secret + wrongQuestions + excluded URLs)" --> RS
-    RS --> Gem --> MG
-    UI -- "GET /api/revision-roadmaps/me\nPATCH /api/revision-roadmaps/:id/checklist" --> GW --> RS --> MG
+    UI <-- "GET/PUT /api/roadmap*" --> GW <--> PG
+    UI <-- "POST /api/milestones/start\nPATCH answers / POST submit" --> GW
+    GW <-- "Grade 8 questions\nscore >= 6: UNLOCKED + mastery_score" --> PG
+    UI <-- "POST /api/revision-roadmaps/milestone-failed\n(202 Accepted + requestId)" --> GW
+    GW -- "Publish event" --> K -- "Consume request" --> RS
+    RS <--> Groq
+    RS <--> MG
+    RS -- "Emit completion" --> K -- "Consume completion" --> GW
+    UI <-- "GET /status/:requestId, /me\nPATCH /:id/checklist" --> GW <-. "x-internal-secret" .-> RS
 ```
 
-Additionally, `roadmap-service` exposes `POST /api/webhooks/github` (bypassing `verifyInternalAuth`) to receive raw JSON GitHub webhook events (`push`, etc.), and `V28__github_repo_tables.sql` adds `github_accounts` and `linked_repositories` in PostgreSQL for GitHub repository linking.
+### 5. GitHub Verification & Coding Workspace Flows
+
+- **GitHub Repository Verification (`services/github-verification-service`, `:3002`):** Learners link one repository per track in `user_track_repositories` (`V33`) via `/api/github/repository`. `GitHubVerificationController` (`/api/github/verify/start`, `/{sessionId}/submit`, `/sessions`, `/sessions/{sessionId}/status`) proxies to `github-verification-service`, which extracts up to 10 code files (max 20,000 chars) via Octokit, verifies relevance & grades 3 code-grounded questions using Groq (up to 3 attempts), persists `verificationsessions` in MongoDB, and emits `github.verification.completed` over Kafka back to `GitHubVerificationKafkaConsumer` (which updates `user_skill_mastery` to `MASTERED` when passed).
+- **Coding Practice Workspace:** `V31`–`V32` seed 48 backend coding questions mapped to roadmap topics via `coding_question_topics` (`GET /api/roadmap/questions`), rendered in `/coding-workspace/:skillId` (`@monaco-editor/react`). `services/code-execution-engine` implements `executeJava()` (`java.executor.ts`) using `dockerode` + `eclipse-temurin:21-jdk` without an Express server yet, while `POST /api/code-verification/verify` (`CodeVerificationController`) returns `501 Not Implemented`.
 
 ---
 
 ## Database Schema (PostgreSQL + MongoDB)
 
-PostgreSQL schema and seed data are managed by Flyway migrations `V1` through `V28` in `gateway/src/main/resources/db/migration/` (with `spring.jpa.hibernate.ddl-auto=update` and `FlywayConfig` running `repair()` + `migrate()`).
+PostgreSQL schema and seed data are managed by Flyway migrations `V1` through `V35` in `gateway/src/main/resources/db/migration/` (with `spring.jpa.hibernate.ddl-auto=update` and `FlywayConfig` running `repair()` + `migrate()`).
 
 ```mermaid
 erDiagram
+    users ||--o{ user_sessions : "authenticates"
     users ||--o{ assessment_attempts : "starts"
     users ||--o{ user_skill_mastery : "tracks"
     users ||--o{ skill_dependencies : "created_by"
     users ||--o{ user_progress : "completes"
     users ||--o{ user_roadmap_progress : "tracks_node"
     users ||--o{ milestone_attempts : "attempts"
-    users ||--o| github_accounts : "links"
-    users ||--o{ linked_repositories : "owns"
-    github_accounts ||--o{ linked_repositories : "contains"
+    users ||--o{ user_track_repositories : "links_repo"
 
     tracks ||--o{ skills : "contains"
+    tracks ||--o{ categories : "organizes"
     tracks ||--o{ assessment_attempts : "evaluated_in"
+    tracks ||--o{ user_track_repositories : "scoped_to"
     skill_categories ||--o{ skills : "groups"
 
     skills ||--o{ skill_dependencies : "prerequisite / dependent"
@@ -351,17 +357,25 @@ erDiagram
     steps ||--o{ topics : "contains"
     topics ||--o{ resources : "has"
     topics ||--o{ user_progress : "marked_in"
+    topics ||--o{ coding_question_topics : "maps"
+    coding_questions ||--o{ coding_question_topics : "tagged_with"
 ```
 
-- **PostgreSQL Migration Summary (`V1`–`V28`)**:
+- **PostgreSQL Migration Summary (`V1`–`V35`)**:
   - `V1`–`V11`: Core users/tracks/categories/skills/dependencies/questions/mastery/attempts schema, `backend-development` seed (33 skills, 30 edges), question bank, `status`/`role`/`confidence_score`/`evidence_count` columns.
   - `V12`: `skill_roadmaps`, `roadmap_nodes`, `user_roadmap_progress`.
   - `V13`–`V20`: `categories`, `steps`, `topics`, `resources`, `user_progress` tables and curated resources across all 6 categories.
   - `V21`: `users.github_id` column and unique constraint.
   - `V22`–`V27`: `milestone_questions`, `milestone_attempts`, `milestone_attempt_questions` tables, seeded 8+ questions per skill across all 33 skills, and FK fixes.
-  - `V28`: `github_accounts` and `linked_repositories` tables.
-- **MongoDB (`roadmap-service`)**:
-  - `milestone_adaptations` collection (`MilestoneAdaptation` schema): stores `userId`, `skillId`, `skillSlug`, `skillName`, `attemptId`, `requestId`, `score`, `totalQuestions`, `status` (`ACTIVE` / `ARCHIVED`), `percentComplete`, `summary`, `topics[]` (with alternative conceptual `resources[]`), `checklist[]`, and `generation` metadata.
+  - `V28`–`V30`: Initial GitHub repo tables (`V28`, later replaced by `V33`), track linkage on roadmap categories (`V29`), and 1:1 `steps.skill_id` linkage (`V30`).
+  - `V31`–`V32`: `coding_questions` table with 48 seeded backend coding problems mapped to roadmap topics.
+  - `V33`: Unified `user_track_repositories` table (dropping `linked_repositories` and `github_repositories`, while `github_accounts` from `V28` remains).
+  - `V34`–`V35`: `user_sessions` table for multi-device refresh token rotation (`V34`) and question difficulty parameter type alignment (`V35`).
+- **MongoDB (`services/revision-roadmap-service` & `services/github-verification-service`)**:
+  - `milestone_adaptations`: stores `userId`, `skillId`, `skillSlug`, `skillName`, `attemptId`, `requestId`, `score`, `totalQuestions`, `status` (`ACTIVE` / `ARCHIVED`), `percentComplete`, `summary`, `topics[]`, `checklist[]`, and `generation` metadata.
+  - `verificationsessions`: stores GitHub repo verification results, code-grounded questions, and graded answers.
+- **Redis 7 (`CacheConfig`)**:
+  - Caches `static-skill-graph`, `skill-graph-topo`, `skill-graph-edges` (6h TTL), `roadmap-structure` (12h TTL), and `user-auth` (5m TTL).
 
 ---
 
@@ -369,10 +383,10 @@ erDiagram
 
 | Layer | Technologies |
 | :--- | :--- |
-| **Frontend** | React 19, Vite 6, React Router DOM v7, Tailwind CSS v4, `@xyflow/react` v13, Lucide React, Vitest + Testing Library |
-| **Gateway API** | Java 21, Spring Boot 4.1.2, Spring WebMVC, Spring Security + OAuth2 Client (GitHub), Spring Data JPA, JJWT `0.12.6`, Lombok |
-| **Databases & Migrations** | PostgreSQL + Flyway (`V1`–`V28`), MongoDB (Atlas/local) |
-| **Roadmap Service** | Node.js (CommonJS), Express 5.3, Mongoose 9.13, `@google/genai` 3.6 (`gemini-2.5-flash`), CORS, dotenv |
+| **Frontend** | React 19, Vite 6, React Router DOM v7, Tailwind CSS v4, `@xyflow/react` v13, `@dagrejs/dagre`, `@monaco-editor/react`, Lucide React, Vitest + Testing Library |
+| **Gateway API** | Java 21, Spring Boot 4.1.2, Spring WebMVC, Spring Security + OAuth2 Client (GitHub), Spring Data JPA, Spring Data Redis, Spring Kafka 4.2.0, JJWT `0.12.6`, SpringDoc OpenAPI `3.2.1`, Lombok |
+| **Infrastructure & Stores** | PostgreSQL + Flyway (`V1`–`V35`), MongoDB, Redis 7 (`:6379`), Apache Kafka 3.9.0 (`:9092`) + Kafka UI (`:8085`) |
+| **Microservices (`services/`)** | `revision-roadmap-service` (Express 5, Mongoose, `openai` SDK / Groq `openai/gpt-oss-20b`, `kafkajs`), `github-verification-service` (Express 5, `@octokit/rest`, Mongoose, Groq, `kafkajs`), `code-execution-engine` (TypeScript, Express 5, `dockerode` — scaffolded) |
 
 ---
 
@@ -383,43 +397,66 @@ erDiagram
 | Method | Endpoint | Auth / Role | Purpose |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/health` | Public | Returns `"The server is live"` |
-| `POST` | `/api/auth/register` | Public | Register a new user (`Role.USER`) |
-| `POST` | `/api/auth/login` | Public | Authenticate user and return Bearer JWT |
+| `GET` | `/api/auth/csrf` | Public | Issue `XSRF-TOKEN` cookie for CSRF protection |
+| `POST` | `/api/auth/register` | Public | Register a new user (`Role.USER`, conflict-safe email check) |
+| `POST` | `/api/auth/login` | Public | Authenticate user and set HttpOnly `access_token` + `refresh_token` cookies |
+| `POST` | `/api/auth/refresh` | Public (Refresh Cookie) | Rotate `refresh_token` and issue fresh `access_token` cookie |
+| `POST` | `/api/auth/logout` | Public (Cookie / CSRF) | Revoke current session and clear `access_token` & `refresh_token` cookies |
+| `POST` | `/api/auth/logout-all` | Authenticated | Revoke all user sessions and clear cookies |
+| `GET` | `/api/auth/me` | Authenticated | Return current authenticated `UserResponse` |
+| `GET` | `/api/auth/sessions` | Authenticated | List active sessions (`SessionResponse[]`) for the user |
+| `DELETE` | `/api/auth/sessions/{sessionId}` | Authenticated | Revoke a specific user session |
 | `GET` | `/oauth2/authorization/github` | Public | Start GitHub OAuth2 login flow |
-| `POST` | `/api/auth/oauth2/exchange` | Public (Session) | Exchange one-time OAuth2 code for Bearer JWT |
-| `GET` | `/api/tracks/{trackId}/graph` | Public | Topologically sorted static skill DAG |
-| `GET` | `/api/progress/tracks/{trackId}/graph` | Authenticated (`JWT`) | Personalized skill DAG with user mastery |
-| `GET` | `/api/dependencies/skills/{skillId}/prerequisites` | Authenticated (`JWT`) | List active prerequisite skills for a skill |
-| `GET` | `/api/skills/{skillId}/questions` | Authenticated (`JWT`) | Fetch active milestone preview questions (`?limit=5`) |
-| `GET` | `/api/tracks/{trackSlug}/assessment/start` | Authenticated (`JWT` in service) | Start 12-skill diagnostic (`?difficulty=BEGINNER\|MEDIUM\|HARD`) |
-| `POST` | `/api/tracks/{trackSlug}/assessment/answers` | Authenticated (`JWT` in service) | Grade answer, unlock skill if correct, return next step |
+| `POST` | `/api/auth/oauth2/exchange` | Public (Session + CSRF) | Exchange one-time OAuth2 code for HttpOnly session cookies |
+| `GET` | `/api/tracks/{trackId}/graph` | Public | Topologically sorted static skill DAG (Redis cached) |
+| `GET` | `/api/progress/tracks/{trackId}/graph` | Authenticated | Personalized skill DAG with user mastery |
+| `GET` | `/api/skills/{skillId}/questions` | Authenticated | Fetch 5 active milestone questions (`id`, `questionText`, `options`, `correctAnswer`, `difficulty`) |
+| `PATCH` | `/api/skills/{skillId}/unlock` | Authenticated | Unlock a `LOCKED` skill to `UNLOCKED` in `user_skill_mastery` |
+| `GET` | `/api/tracks/{trackSlug}/assessment/start` | Authenticated | Start 12-skill diagnostic (`?difficulty=BEGINNER\|MEDIUM\|HARD`) |
+| `POST` | `/api/tracks/{trackSlug}/assessment/answers` | Authenticated | Grade answer, unlock skill if correct, adapt difficulty, return next step |
 | `GET` | `/api/roadmaps/skills/{skillId}` | Public | Get skill roadmap and ordered nodes |
 | `GET` | `/api/roadmaps/nodes/{nodeId}` | Public | Get single skill roadmap node |
-| `GET` | `/api/roadmap` | Authenticated (`JWT`) | Get full static roadmap (`categories` → `steps` → `topics`) |
+| `GET` | `/api/roadmap` | Authenticated (`JWT`) | Get full static roadmap (`categories` → `steps` → `topics`, Redis cached) |
 | `GET` | `/api/roadmap/progress` | Authenticated (`JWT`) | Get user's completed roadmap `topicKey` list |
 | `PUT` | `/api/roadmap/progress/{topicKey}` | Authenticated (`JWT`) | Mark a roadmap topic done or not done |
 | `GET` | `/api/roadmap/topics/{topicKey}/resources` | Authenticated (`JWT`) | Get curated learning resources (`?type=all\|videos\|docs\|courses`) |
+| `GET` | `/api/roadmap/questions` | Authenticated (`JWT`) | Get 1 coding question per roadmap topic (`?track=...`) |
 | `POST` | `/api/milestones/start` | Authenticated (`JWT`) | Start or resume an 8-question milestone attempt |
 | `GET` | `/api/milestones/{attemptId}` | Authenticated (`JWT`) | Fetch milestone attempt questions & saved answers |
 | `PATCH` | `/api/milestones/{attemptId}/answers/{questionId}` | Authenticated (`JWT`) | Save answer (`A`–`D`) for a milestone question |
 | `POST` | `/api/milestones/{attemptId}/submit` | Authenticated (`JWT`) | Grade milestone attempt; unlocks skill or triggers AI recovery |
-| `POST` | `/api/revision-roadmaps/milestone-failed` | Authenticated (`JWT`) | Generate or idempotently fetch AI revision plan for failed attempt |
+| `POST` | `/api/revision-roadmaps/milestone-failed` | Authenticated (`JWT`) | Queue async AI revision plan via Kafka (`202 Accepted`) |
+| `GET` | `/api/revision-roadmaps/status/{requestId}` | Authenticated (`JWT`) | Poll async revision-roadmap generation status |
 | `GET` | `/api/revision-roadmaps/me` | Authenticated (`JWT`) | Fetch user's AI milestone-failure adaptations |
 | `PATCH` | `/api/revision-roadmaps/{adaptationId}/checklist` | Authenticated (`JWT`) | Toggle checklist item and recalculate `percentComplete` |
+| `POST` / `GET` / `PUT` / `DELETE` | `/api/github/repository` | Authenticated (`JWT`) | Manage per-user, per-track GitHub repository (`GET /all` lists all) |
+| `POST` | `/api/github/verify/start` & `/{sessionId}/submit` | Authenticated | Start repo verification & submit answers |
+| `GET` | `/api/github/verify/sessions` & `/sessions/{sessionId}/status` | Authenticated | List tracked verification sessions or check single session status |
+| `POST` | `/api/code-verification/verify` | Authenticated (`JWT`) | Scaffolded endpoint for code validation (`501 Not Implemented`) |
 
-> Full request/response schemas and TypeScript examples: [gateway/FRONTEND_GATEWAY_API_DOCS.md](gateway/FRONTEND_GATEWAY_API_DOCS.md).
+> Interactive Swagger UI is available on Gateway (`/swagger-ui.html`), `revision-roadmap-service` (`http://localhost:3000/api-docs`), and `github-verification-service` (`http://localhost:3002/api-docs`).
 
-### Roadmap Service (`http://localhost:3000`)
+### Revision Roadmap Service (`http://localhost:3000`)
 
 | Method | Endpoint | Auth | Purpose |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/` | Public | Health check (`"Hello World"`) |
-| `POST` | `/api/webhooks/github` | Public (raw JSON) | GitHub webhook receiver (logs `x-github-event` / `push` events) |
-| `POST` | `/api/roadmaps/milestone-failed` | `x-internal-secret` | Generate targeted Gemini recovery plan & checklist in MongoDB |
+| `POST` | `/api/roadmaps/milestone-failed` | `x-internal-secret` | Generate targeted Groq recovery plan & checklist in MongoDB |
 | `GET` | `/api/roadmaps/adaptations/me` | `x-internal-secret` | Fetch `ACTIVE` (or all) milestone adaptations for `userId` |
 | `PATCH` | `/api/roadmaps/adaptations/:adaptationId/checklist` | `x-internal-secret` | Toggle checklist item & recalculate `percentComplete` |
 
-> Full internal contract: [roadmap-service/documentation.md](roadmap-service/documentation.md).
+> Full internal contract: [services/revision-roadmap-service/documentation.md](services/revision-roadmap-service/documentation.md).
+
+### GitHub Verification Service (`http://localhost:3002`)
+
+| Method | Endpoint | Auth | Purpose |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/` | Public | Health check (`{ status: "ok", service: "github-verification-service" }`) |
+| `POST` | `/api/verify/start` | `x-internal-secret` | Fetch public repo via Octokit, verify code with Groq, and generate 3 questions |
+| `GET` | `/api/verify/by-request/:requestId` & `/:sessionId` | `x-internal-secret` | Fetch verification session by `requestId` or `sessionId` (`?userId=<uuid>`) |
+| `POST` | `/api/verify/:sessionId/submit` | `x-internal-secret` | Evaluate answers (up to 3 attempts), persist in MongoDB, and emit `github.verification.completed` |
+
+> Full contract: [services/github-verification-service/README.md](services/github-verification-service/README.md).
 
 ---
 
@@ -427,39 +464,45 @@ erDiagram
 
 ### Prerequisites
 - **Java 21** (Maven Wrapper included in `gateway/`)
-- **PostgreSQL** (local or Neon)
-- **MongoDB** (local or MongoDB Atlas)
+- **Docker & Docker Compose** (for Redis 7, Apache Kafka 3.9.0, and Kafka UI)
+- **PostgreSQL** (local or Neon) and **MongoDB** (local or MongoDB Atlas)
 - **Node.js** (v18+ recommended) and **npm**
-- **Google Gemini API Key** (for `roadmap-service` milestone recovery plans)
+- **Groq API Key** (for `revision-roadmap-service` and `github-verification-service`)
 
-### 1. Roadmap Service (`roadmap-service/`)
+### 1. Infrastructure (Redis + Kafka)
+```bash
+docker compose up -d
+```
+Starts Redis (`:6379`), Apache Kafka (`:9092`), and Kafka UI (`http://localhost:8085`).
+
+### 2. Microservices (`services/`)
 
 ```bash
-cd roadmap-service
+# Revision Roadmap Service (:3000)
+cd services/revision-roadmap-service
 cp .env.example .env
-# Set MONGODB_URI, GEMINI_API_KEY, GEMINI_MODEL (default gemini-2.5-flash), INTERNAL_API_KEY
+# Set MONGODB_URI, GROQ_API_KEY, GROQ_MODEL (openai/gpt-oss-20b), INTERNAL_API_KEY, KAFKA_BROKERS=localhost:9092
 npm install
-npm run dev   # or: npm start
+npm run dev
+
+# GitHub Verification Service (:3002)
+cd ../github-verification-service
+cp .env.example .env
+# Set MONGODB_URI, GROQ_API_KEY, INTERNAL_API_KEY, KAFKA_BROKERS=localhost:9092
+npm install
+npm run dev
 ```
-Runs on `http://localhost:3000`.
 
-### 2. Database & Gateway (`gateway/`)
+### 3. Database & Gateway (`gateway/`)
 
-1. Copy `gateway/src/main/resources/.env.example` to `gateway/src/main/resources/.env` and configure:
-   - `SERVER_PORT=8080`
-   - `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`
-   - `JWT_SECRET` (Base64-encoded, >= 32 bytes for HS256), `JWT_EXPIRATION_MS=86400000`
-   - `CORS_ALLOWED_ORIGINS=http://localhost:*,http://127.0.0.1:*`
-   - `DAG_MASTERY_THRESHOLD=0.75`
-   - `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` (required for GitHub OAuth2)
-   - Optional overrides: `ROADMAP_SERVICE_BASE_URL` (default `http://localhost:3000`), `INTERNAL_API_KEY` (must match `roadmap-service/.env`), `app.oauth2.redirect-uri` (default `http://localhost:5173/oauth2/callback`)
-2. Start the Spring Boot gateway (Flyway automatically runs `V1`–`V28` on startup):
+1. Copy `gateway/src/main/resources/.env.example` to `gateway/src/main/resources/.env` and configure `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `CORS_ALLOWED_ORIGINS`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `INTERNAL_API_KEY`, `GITHUB_VERIFICATION_SERVICE_BASE_URL`, `GITHUB_VERIFICATION_INTERNAL_SECRET`, `REDIS_HOST`, `REDIS_PORT`, and `KAFKA_BOOTSTRAP_SERVERS=localhost:9092`.
+2. Start the Spring Boot gateway (Flyway automatically runs `V1`–`V35` on startup):
    ```bash
    cd gateway
    ./mvnw spring-boot:run    # Windows PowerShell: .\mvnw.cmd spring-boot:run
    ```
 
-### 3. Frontend (`frontend/`)
+### 4. Frontend (`frontend/`)
 
 ```bash
 cd frontend
@@ -469,15 +512,11 @@ npm run dev
 ```
 Open `http://localhost:5173`.
 
-### 4. Automated Windows Tunnel Launcher (`run.ps1` / `run.bat`)
-
-On Windows with `cloudflared` installed, `run.bat` / `run.ps1` starts the Spring Boot gateway, creates Cloudflare tunnels for backend and frontend, updates `frontend/.env` with `VITE_API_BASE_URL=<backend-tunnel>/api`, and starts Vite (`.\run.ps1 -Test` verifies tunnel health). Note: start `roadmap-service` separately if testing AI milestone recovery.
-
 ---
 
 ## Testing
 
-- **Gateway unit/controller tests**:
+- **Gateway unit/controller/integration tests**:
   ```bash
   cd gateway
   ./mvnw test              # Windows PowerShell: .\mvnw.cmd test
@@ -488,20 +527,34 @@ On Windows with `cloudflared` installed, `run.bat` / `run.ps1` starts the Spring
   npm test
   npm run lint
   ```
-- **Roadmap service tests**:
+- **Revision roadmap service tests**:
   ```bash
-  cd roadmap-service
-  node --test test/milestoneAdaptation.test.js
+  cd services/revision-roadmap-service
+  npm test
+  ```
+- **GitHub verification service tests**:
+  ```bash
+  cd services/github-verification-service
+  npm test
+  ```
+- **Code execution engine smoke scripts** *(optional, requires Docker)*:
+  ```bash
+  cd services/code-execution-engine
+  npx tsx docker-test.ts
+  npx tsx test-java.ts
   ```
 
 ---
 
 ## Related Documentation
 
-- [Gateway API Documentation (Frontend Team)](gateway/FRONTEND_GATEWAY_API_DOCS.md)
+- [Updated System Design (Sprint 3)](Documentation/SystemDesign.md)
+- [Feature Architecture Guide](Documentation/FeatureArchitectureGuide.md)
 - [Assessment Architecture Flowchart](Documentation/Gateway/AssessmentArchitecture.md)
 - [IRT Diagnostic Assessment Spec](Documentation/Gateway/IrtAssessment.md)
-- [Roadmap Service README](roadmap-service/Readme.md)
-- [Roadmap Service Integration Guide](roadmap-service/documentation.md)
+- [Revision Roadmap Service README](services/revision-roadmap-service/Readme.md)
+- [Revision Roadmap Service Integration Guide](services/revision-roadmap-service/documentation.md)
+- [GitHub Verification Service README](services/github-verification-service/README.md)
+- [Code Execution Engine README](services/code-execution-engine/README.md)
 - [Frontend README](frontend/README.md)
-- [Legacy Roadmap Integration Handover (Superseded)](ROADMAP_INTEGRATION_HANDOVER.md)
+- [Legacy Roadmap Integration Handover (Superseded)](Documentation/Gateway/ROADMAP_INTEGRATION_HANDOVER.md)

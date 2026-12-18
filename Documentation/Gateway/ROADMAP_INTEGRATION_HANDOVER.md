@@ -2,14 +2,15 @@
 
 > **STATUS: SUPERSEDED / HISTORICAL REFERENCE**  
 > The full-roadmap generation design documented below (`/api/roadmaps/generate`, `/api/roadmaps/me`, `/api/roadmaps/me/history`, `/api/roadmaps/{id}/progress`, `RoadmapIntegrationController`, `RoadmapIntegrationService`, `NodeRoadmapClient`, and MongoDB `Roadmap.js`) has been **removed and replaced** by the implemented architecture:
-> - **Static Learning Roadmap** in PostgreSQL (`V20__roadmap_page_tables.sql` — `categories`, `steps`, `topics`, `resources`, `user_progress`), served via `RoadmapPageController` (`/api/roadmap/**`) and rendered by [frontend/src/components/roadmap/roadmap.jsx](frontend/src/components/roadmap/roadmap.jsx).
+> - **Static Learning Roadmap** in PostgreSQL (`V20__roadmap_page_tables.sql` — `categories`, `steps`, `topics`, `resources`, `user_progress`), served via `RoadmapPageController` (`/api/roadmap/**`) and rendered by [frontend/src/components/roadmap/roadmap.jsx](../../frontend/src/components/roadmap/roadmap.jsx).
 > - **8-Question Skill Milestone Assessments** (`V22`–`V27` — `milestone_questions`, `milestone_attempts`, `milestone_attempt_questions`), served via `MilestoneController` (`/api/milestones/**`).
-> - **AI Milestone-Failure Revision Roadmaps** (`RevisionRoadmapsController` `/api/revision-roadmaps/**`, `RevisionRoadmapsService`, `RevisionRoadmapsClient`, and `roadmap-service` MongoDB `milestone_adaptations`).
+> - **AI Milestone-Failure Revision Roadmaps** (`RevisionRoadmapsController` `/api/revision-roadmaps/**`, `RevisionRoadmapsService`, `RevisionRoadmapsClient`, Kafka `roadmap.revision.*`, and `services/revision-roadmap-service` using Groq + MongoDB `milestone_adaptations`).
 >
 > For the current, authoritative specifications, refer to:
-> - [roadmap-service/documentation.md](roadmap-service/documentation.md) (Spring Boot ↔ Node.js contract)
-> - [gateway/FRONTEND_GATEWAY_API_DOCS.md](gateway/FRONTEND_GATEWAY_API_DOCS.md) (Gateway REST API spec)
-> - [Readme.md](Readme.md) (System architecture & setup)
+> - [services/revision-roadmap-service/documentation.md](../../services/revision-roadmap-service/documentation.md) (Spring Boot ↔ Node.js HTTP & Kafka contract)
+> - [services/revision-roadmap-service/Readme.md](../../services/revision-roadmap-service/Readme.md) (Microservice overview & setup)
+> - [Documentation/SystemDesign.md](../SystemDesign.md) (Updated Sprint 3 system design)
+> - [Readme.md](../../Readme.md) (System architecture, API reference & setup)
 
 **Project:** AI-Powered Upskilling Platform
 **Module:** Personalized Roadmap Integration (Initial Sprint Design — Superseded)

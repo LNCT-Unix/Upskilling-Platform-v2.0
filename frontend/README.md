@@ -8,11 +8,12 @@ React 19 + Vite 6 + Tailwind CSS v4 Single-Page Application for the **octoByte A
 
 - **Framework:** React 19 (`react` `^19.0.0`, `react-dom` `^19.0.0`)
 - **Routing:** React Router DOM v7 (`react-router-dom` `^7.1.5`) with `lazy()` + `Suspense`
-- **Build Tool:** Vite 6 (`vite` `^6.1.0`) with `/api` proxy to `http://127.0.0.1:8080`
+- **Build Tool:** Vite 6 (`vite` `^6.1.0`) with `/api` proxy to `http://localhost:8080` (`cookieDomainRewrite: "localhost"`)
 - **Styling:** Tailwind CSS v4 (`@tailwindcss/vite`)
-- **Graph Visualization:** `@xyflow/react` v13
-- **Icons:** `lucide-react`
-- **Testing & Linting:** Vitest 3, React Testing Library, `jsdom`, ESLint 9
+- **Graph Visualization:** `@xyflow/react` v13 (`^13.0.1`) + `@dagrejs/dagre` (`^3.1.4`)
+- **Code Editor:** `@monaco-editor/react` (`^4.7.0`)
+- **Icons:** `lucide-react` (`^1.67.0`)
+- **Testing & Linting:** Vitest 3 (`^3.0.5`), React Testing Library (`^16.2.0`), `jsdom` (`^26.0.0`), ESLint 9 (`^9.19.0`)
 
 ---
 
@@ -23,14 +24,16 @@ React 19 + Vite 6 + Tailwind CSS v4 Single-Page Application for the **octoByte A
 | `/` | `Landing` | Standalone | Marketing landing page (`#home`, `#how-it-works`, `#features`) |
 | `/login` | `Login` | Standalone | Email/password login & GitHub OAuth2 sign-in button |
 | `/signup` | `Signup` | Standalone | New learner registration (`POST /api/auth/register`) |
-| `/oauth2/callback` | `OAuthCallback` | Standalone | Exchanges GitHub OAuth2 `code` via `POST /api/auth/oauth2/exchange` |
+| `/oauth2/callback` | `OAuthCallback` | Standalone | Exchanges GitHub OAuth2 `code` via `POST /api/auth/oauth2/exchange` for HttpOnly cookies |
+| `/coding-workspace/:skillId` | `CodingWorkspace` | Standalone | Full-screen coding practice workspace (`GET /api/roadmap/questions`, Monaco editor) |
 | `/dashboard` | `Dashboard` | `AppLayout` | Learner overview cards (last score, assessment, skill graph, roadmap) |
 | `/assessment` | `Assessment` | `AppLayout` | 12-skill track diagnostic test (redirects `?skillId=`/`?skill=` to milestone route) |
-| `/skills` | `SkillGraph` | `AppLayout` | Interactive React Flow skill DAG with category filters & question preview modal |
-| `/roadmap` | `Roadmap` | `AppLayout` | Category → Step → Topic learning roadmap, progress toggles, resources & quiz launch |
-| `/MilestoneAssessment`, `/milestone-assessment/:skillId` | `MilestoneAssessment` | `AppLayout` | 8-question skill milestone assessment (`>= 6/8` passes & unlocks skill) |
+| `/skills` | `SkillGraph` | `AppLayout` | Interactive React Flow skill DAG with category filter, roadmap jump & 5-question Quick Test |
+| `/roadmap` | `Roadmap` | `AppLayout` | Category → Step → Topic learning roadmap, progress toggles, resources, quiz/coding launch & AI revision plans |
+| `/MilestoneAssessment`, `/milestone-assessment/:skillId` | `MilestoneAssessment` | `AppLayout` | 8-question skill milestone assessment (`>= 6/8` passes) or 5-question Quick Test (`>= 4/5` unlocks) |
 | `/profile` | `Profile` | `AppLayout` | Displays signed-in learner profile from `localStorage` |
-| `/github-connect` | `GitHubConnect` | `AppLayout` | GitHub OAuth connection or manual username linking |
+| `/github-connect` | `GitHubConnect` | `AppLayout` | GitHub OAuth connection or manual username linking (`localStorage`) |
+| `/privacy-policy`, `/terms-of-service`, `/cookie-policy` | Legal pages | `AppLayout` | Static Privacy Policy, Terms of Service, and Cookie Policy pages |
 | `*` | `Navigate` | — | Redirects unknown routes to `/` |
 
 ---
@@ -39,16 +42,19 @@ React 19 + Vite 6 + Tailwind CSS v4 Single-Page Application for the **octoByte A
 
 ```text
 frontend/
-├── .env                                # Optional VITE_API_BASE_URL override
-├── vite.config.js                      # Proxies /api -> http://127.0.0.1:8080; Vitest config
+├── vite.config.js                      # Proxies /api -> http://localhost:8080 (cookieDomainRewrite); Vitest jsdom config
 ├── package.json
 └── src/
     ├── App.jsx                         # Route definitions & lazy loading
     ├── api/
-    │   ├── config.js                   # API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api"
-    │   ├── auth.js                     # localStorage helpers ("token" and "user")
-    │   └── skillQuestions.js           # Cached GET /api/skills/{id}/questions?limit=5
+    │   ├── config.js                   # API_BASE_URL (default "/api") & getBackendOrigin()
+    │   └── auth.js                     # apiFetch wrapper: HttpOnly cookies, XSRF-TOKEN CSRF, auto-refresh & sessions
+    ├── services/
+    │   └── codingService.js            # Coding problems fetch helper
     ├── components/
+    │   ├── Hooks/
+    │   │   ├── useActiveSection.js     # Landing page scroll-spy hook
+    │   │   └── useCodingProblems.js    # Coding problems hook placeholder
     │   ├── assessment/
     │   │   ├── Assessment.jsx
     │   │   └── MilestoneAssessment.jsx
@@ -56,29 +62,55 @@ frontend/
     │   │   ├── Login.jsx
     │   │   ├── Signup.jsx
     │   │   └── OAuthCallback.jsx
+    │   ├── coding/
+    │   │   ├── CodingWorkspace.jsx
+    │   │   ├── CodeEditor.jsx
+    │   │   ├── ProblemPanel.jsx
+    │   │   ├── SubmissionResult.jsx
+    │   │   └── TestCases.jsx
     │   ├── dashboard/Dashboard.jsx
     │   ├── github/GitHubConnect.jsx
-    │   ├── landing/Landing.jsx
+    │   ├── landing/
+    │   │   ├── FeaturesSection.jsx
+    │   │   ├── Footer.jsx
+    │   │   ├── HowItWorksSection.jsx
+    │   │   ├── Landing.jsx
+    │   │   ├── Navbar.jsx
+    │   │   └── OctoByteLogo.jsx
     │   ├── layout/
     │   │   ├── AppLayout.jsx
     │   │   └── Navbar.jsx
     │   ├── profile/profile.jsx
     │   ├── roadmap/
     │   │   ├── roadmap.jsx
-    │   │   └── roadmapData.js
-    │   └── skillgraph/SkillGraph.jsx
+    │   │   ├── roadmapUtils.js
+    │   │   └── useRoadmapData.js
+    │   └── skillgraph/
+    │       ├── SkillCanvas.jsx
+    │       ├── SkillGraph.jsx
+    │       ├── graphUtils.js
+    │       └── useSkillQuestions.js
+    ├── pages/legal/
+    │   ├── CookiePolicy.jsx
+    │   ├── PrivacyPolicy.jsx
+    │   └── TermsOfService.jsx
     └── test/
         ├── setup.js
+        ├── Assessment.test.jsx
         ├── MilestoneAssessment.test.jsx
         ├── NavbarAndGitHubConnect.test.jsx
-        └── SkillGraph.test.jsx
+        ├── Roadmap.test.jsx
+        ├── SkillGraph.test.jsx
+        ├── apiConfig.test.js
+        ├── authRefresh.test.js
+        └── roadmapUtils.test.js
 ```
 
 ---
 
 ## Environment & Scripts
 
-By default, `src/api/config.js` falls back to `"/api"`, which `vite.config.js` proxies to `http://127.0.0.1:8080`. To point at a remote or tunnel backend, set `VITE_API_BASE_URL` in `frontend/.env`:
+By default, `src/api/config.js` falls back to `"/api"`, which `vite.config.js` proxies to `http://localhost:8080` (`cookieDomainRewrite: "localhost"`). To point at a remote or tunnel backend, set `VITE_API_BASE_URL` in `frontend/.env`:
 
 ```env
 VITE_API_BASE_URL=http://localhost:8080/api

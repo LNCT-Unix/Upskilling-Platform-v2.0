@@ -1,8 +1,8 @@
-# Roadmap Service (`roadmap-service`) — Spring Boot Integration Guide
+# Revision Roadmap Service (`services/revision-roadmap-service`) — Spring Boot Integration Guide
 
-This document is the integration contract between the **Spring Boot Gateway (`gateway`)** and **`roadmap-service`** (Node.js + Express + MongoDB + Groq).
+This document is the integration contract between the **Spring Boot Gateway (`gateway`)** and **`revision-roadmap-service`** (Node.js + Express 5 + MongoDB + Groq + Kafka).
 
-> **Note:** The main learning roadmap is static in PostgreSQL (`categories`, `steps`, `topics`, `resources`). The older full-roadmap generation endpoints have been removed. `roadmap-service` now generates **targeted milestone-failure recovery plans** (study topics, alternative conceptual resources, and a trackable checklist) whenever a learner fails a skill milestone test.
+> **Note:** The main learning roadmap is static in PostgreSQL (`categories`, `steps`, `topics`, `resources`). The older full-roadmap generation endpoints have been removed. `revision-roadmap-service` generates **targeted milestone-failure recovery plans** (study topics, alternative conceptual resources, and a trackable checklist) whenever a learner fails a skill milestone test.
 
 ---
 
@@ -10,9 +10,9 @@ This document is the integration contract between the **Spring Boot Gateway (`ga
 
 | Service | Responsibility |
 | :--- | :--- |
-| **React Frontend** | Never calls `roadmap-service` directly. Calls Spring Boot with the user's JWT. |
-| **Spring Boot (`gateway`)** | Authenticates the user (JWT), grades milestone attempts (`milestone_attempts`, `milestone_attempt_questions`, `questions`) in PostgreSQL, collects wrong questions + existing static topics/resource URLs for that skill, calls `roadmap-service` with `x-internal-secret`, and proxies adaptation read/checklist calls. |
-| **Node.js (`revision-roadmap-service`)** | Consumes `roadmap.revision.requested` from Kafka (or handles `POST /api/roadmaps/milestone-failed` over HTTP with `x-internal-secret`), calls Groq (`openai` SDK / `openai/gpt-oss-20b`) with structured JSON output, validates HTTPS URLs & filters out already-seen URLs, stores versioned adaptations (`ACTIVE` / `ARCHIVED`) in MongoDB (`milestone_adaptations` collection), emits `roadmap.revision.completed`, and serves adaptation read/checklist APIs. |
+| **React Frontend** | Never calls `revision-roadmap-service` directly. Calls Spring Boot with HttpOnly session cookies (`apiFetch` + `X-XSRF-TOKEN`). |
+| **Spring Boot (`gateway`)** | Authenticates the user (cookie/JWT), grades milestone attempts (`milestone_attempts`, `milestone_attempt_questions`, `milestone_questions`) in PostgreSQL, collects wrong questions + existing static topics/resource URLs for that skill, publishes `roadmap.revision.requested` over Kafka (or calls HTTP with `x-internal-secret`), and proxies adaptation read/checklist calls. |
+| **Node.js (`revision-roadmap-service`)** | Consumes `roadmap.revision.requested` from Kafka (or handles `POST /api/roadmaps/milestone-failed` over HTTP with `x-internal-secret`), calls Groq (`openai` SDK / `openai/gpt-oss-20b` via `ai.responses.create`) with structured JSON output (`45s` timeout), validates HTTPS URLs & filters out already-seen URLs, stores versioned adaptations (`ACTIVE` / `ARCHIVED`) in MongoDB (`milestone_adaptations` collection), emits flat `roadmap.revision.completed` events, and serves adaptation read/checklist APIs. |
 
 * **Swagger UI (HTTP inspection):** `http://localhost:3000/api-docs`
 
@@ -25,9 +25,8 @@ This document is the integration contract between the **Spring Boot Gateway (`ga
   ```http
   x-internal-secret: <INTERNAL_API_KEY>
   ```
-  *(Note: `POST /api/webhooks/github` is mounted in `src/app.js` prior to `verifyInternalAuth` and accepts raw `application/json` payloads from GitHub without `x-internal-secret`.)*
 * **User Identity (`userId`):**
-  * `roadmap-service` does not parse browser JWTs. Spring Boot must inject the verified user UUID from the authenticated security context:
+  * `revision-roadmap-service` does not parse browser JWTs. Spring Boot must inject the verified user UUID from the authenticated security context:
     * In `req.body.userId` for `POST` and `PATCH`
     * In query param `?userId=<uuid>` or header `x-user-id: <uuid>` for `GET`
   * Every MongoDB read and update filters by `userId` so one learner can never access or modify another learner's adaptation.
@@ -98,20 +97,20 @@ Trigger this when a user submits a milestone assessment (`MilestoneService.submi
 | :--- | :--- | :--- | :--- |
 | `userId` | **Yes** | String or Number | Non-empty verified user UUID from Spring Boot. |
 | `skillSlug` / `skillName` / `skillId` | **At least one** | String | Non-empty string. If `skillSlug` is omitted, a slug is derived from `skillName` or `skillId`. |
-| `attemptId` | Recommended | String | Non-empty string (`milestone_attempts.id`). Duplicate `(userId, attemptId)` returns `200 OK` with the existing adaptation instead of calling Gemini again. |
+| `attemptId` | Recommended | String | Non-empty string (`milestone_attempts.id`). Duplicate `(userId, attemptId)` returns `200 OK` with the existing adaptation instead of calling Groq again. |
 | `requestId` | Recommended | String | Optional idempotency key. Duplicate `(userId, requestId)` returns `200 OK` with the existing adaptation. |
 | `score` | Optional | Number | Non-negative number (`>= 0`). |
 | `totalQuestions` | Optional | Number | Number `>= 1` (defaults to `8`). |
 | `wrongQuestions` | Optional | Array | Array of missed question objects/details (e.g. `questionText`, `explanation`, `difficulty`, `topicName`). |
-| `existingTopics` | Optional | Array | Static PostgreSQL `topics` (`name`, `points`) for this skill so Gemini focuses on the exact concepts. |
-| `existingResourceUrls` | Optional | Array of Strings | URLs from PostgreSQL `resources` table already shown to the user; Gemini is instructed not to repeat them, and validation filters them out when alternatives exist. |
+| `existingTopics` | Optional | Array | Static PostgreSQL `topics` (`name`, `points`) for this skill so Groq focuses on the exact concepts. |
+| `existingResourceUrls` | Optional | Array of Strings | URLs from PostgreSQL `resources` table already shown to the user; Groq is instructed not to repeat them, and validation filters them out when alternatives exist. |
 
 #### Responses
 * **`201 Created`** — New `ACTIVE` adaptation generated and saved; any prior `ACTIVE` adaptation for `(userId, skillSlug)` is automatically set to `ARCHIVED`.
-* **`200 OK`** — Duplicate `requestId` or `attemptId`; returns existing adaptation without calling Gemini.
+* **`200 OK`** — Duplicate `requestId` or `attemptId`; returns existing adaptation without calling Groq.
 * **`400 Bad Request`** — Request validation failure.
 * **`401 Unauthorized`** — Missing or invalid `x-internal-secret` header.
-* **`502 Bad Gateway`** — Gemini timeout/failure or invalid AI output (existing `ACTIVE` adaptation remains untouched).
+* **`502 Bad Gateway`** — Groq timeout/failure or invalid AI output (existing `ACTIVE` adaptation remains untouched).
 
 #### Sample Response (`201 Created`)
 ```json
@@ -211,7 +210,7 @@ Trigger this when a user submits a milestone assessment (`MilestoneService.submi
       }
     ],
     "generation": {
-      "model": "gemini-2.5-flash",
+      "model": "openai/gpt-oss-20b",
       "promptVersion": "milestone-adaptation-v1",
       "createdAt": "2026-11-30T17:10:12.400Z"
     },
@@ -374,7 +373,7 @@ All `4xx` and `5xx` errors follow this shape:
 | `401` | Missing or invalid `x-internal-secret` header |
 | `404` | Adaptation or checklist `itemId` not found (or belongs to another `userId`) |
 | `500` | Unexpected server/database error |
-| `502` | Gemini timeout/failure or invalid AI output (existing `ACTIVE` adaptation stays untouched) |
+| `502` | Groq timeout/failure or invalid AI output (existing `ACTIVE` adaptation stays untouched) |
 
 ---
 
@@ -389,11 +388,11 @@ All `4xx` and `5xx` errors follow this shape:
    - `score` ← `score` (`0..8`)
    - `totalQuestions` ← `total` (`8`)
    - `wrongQuestions` ← filter `attemptQuestions` where `!Boolean.TRUE.equals(maq.getIsCorrect())` and map `{ questionText, explanation, difficulty, topicName }` from `maq.getQuestion()` (`topicName` from `q.getNode().getTitle()` when present).
-   - `existingTopics` & `existingResourceUrls` ← query static `topics` (`RoadmapTopicRepository`) and `resources` (`RoadmapResourceRepository`) for the skill/step so Gemini avoids repeating already-seen resource URLs.
-2. **HTTP Timeout:** `POST /api/roadmaps/milestone-failed` calls Gemini with a `45s` timeout on the Node.js side. Keep Spring Boot's `RestClient` read timeout at **>= 60 seconds** (currently `90s` in `RevisionRoadmapsClient`).
-3. **Non-blocking / Failure Isolation:** If `roadmap-service` returns `502` or times out, log the warning and still return the graded `SubmitMilestoneResponse` (`passed = false`) so the user's test submission in PostgreSQL is never rolled back.
-4. **Idempotency:** Always pass `attemptId` (and/or a deterministic `requestId`); repeated calls for the same failed attempt return `200 OK` with the saved MongoDB document without invoking Gemini again.
-5. **Environment Config:** Ensure `gateway` (`roadmap.service.internal-secret`) and `roadmap-service` (`INTERNAL_API_KEY`) use the exact same secret sent in `x-internal-secret`.
+   - `existingTopics` & `existingResourceUrls` ← query static `topics` (`RoadmapTopicRepository`) and `resources` (`RoadmapResourceRepository`) for the skill/step so Groq avoids repeating already-seen resource URLs.
+2. **HTTP Timeout:** `POST /api/roadmaps/milestone-failed` calls Groq with a `45s` timeout on the Node.js side. Keep Spring Boot's `RestClient` read timeout at **>= 60 seconds** (currently `90s` in `RevisionRoadmapsClient`).
+3. **Non-blocking / Failure Isolation:** If `revision-roadmap-service` returns `502` or times out (or Kafka is unreachable), log the warning and still return the graded `SubmitMilestoneResponse` (`passed = false`) so the user's test submission in PostgreSQL is never rolled back.
+4. **Idempotency:** Always pass `attemptId` (and/or a deterministic `requestId`); repeated calls for the same failed attempt return `200 OK` with the saved MongoDB document without invoking Groq again.
+5. **Environment Config:** Ensure `gateway` (`roadmap.service.internal-secret`) and `revision-roadmap-service` (`INTERNAL_API_KEY`) use the exact same secret sent in `x-internal-secret`.
 
 ---
 
@@ -417,7 +416,7 @@ These match `KafkaTopicConfig` in `gateway`:
 
 ### 5.2 Producing `roadmap.revision.requested` (from Spring Boot `gateway`)
 
-Send a JSON string using `KafkaTemplate<String, String>` (using `StringSerializer` + Jackson `ObjectMapper`, avoiding Spring `__TypeId__` header mismatches with Node.js).
+Send a JSON string using `KafkaTemplate` (`JacksonJsonSerializer` with `spring.kafka.producer.properties.spring.json.add.type.headers=false`, avoiding Spring `__TypeId__` header mismatches with Node.js).
 
 #### Recommended Event Envelope
 `revision-roadmap-service` accepts either the standard envelope below or a flat payload object:
@@ -458,38 +457,42 @@ Send a JSON string using `KafkaTemplate<String, String>` (using `StringSerialize
 
 #### Consumer Validation & Idempotency Rules
 - **Required fields:** `payload.userId` and at least one of `skillSlug`, `skillName`, or `skillId` (otherwise the message is routed to `roadmap.revision.requested.dlt`).
-- **Idempotency:** `adaptationService.js` checks MongoDB for `(userId, requestId)` (falling back to `event.eventId` if `requestId` is omitted) and `(userId, attemptId)`. Duplicate deliveries reuse the existing adaptation, skip Gemini, and **do not** emit a duplicate `roadmap.revision.completed` event.
+- **Idempotency:** `adaptationService.js` checks MongoDB for `(userId, requestId)` (falling back to `event.correlationId` / `event.eventId` if `requestId` is omitted) and `(userId, attemptId)`. Duplicate deliveries reuse the existing adaptation and skip Groq, while the consumer still emits a flat `COMPLETED` event to `roadmap.revision.completed` so Gateway status tracking stays consistent.
 
 ---
 
 ### 5.3 Consuming `roadmap.revision.completed` (in Spring Boot `gateway`)
 
-When a **new** adaptation is created, `revision-roadmap-service` publishes:
+When processing completes (either a newly created or reused adaptation, or a validation/processing failure), `revision-roadmap-service` publishes flat JSON (matching `RevisionRoadmapCompletedEvent` in `gateway`):
 
 ```json
 {
-  "eventId": "5a9819b9-dc93-44f6-b135-2292258b3886",
-  "eventType": "roadmap.revision.completed",
-  "version": 1,
-  "occurredAt": "2026-12-16T06:00:15.000Z",
-  "correlationId": "attempt-9a1b2c3d-4e5f-6789-abcd-ef0123456789",
-  "payload": {
-    "userId": "e7c2e0b1-4f32-4d2a-92b1-52643a60a7d9",
-    "adaptationId": "6b222662d4dccd78d201c897",
-    "skillSlug": "spring-framework-ioc"
-  }
+  "requestId": "req-milestone-fail-001",
+  "userId": "e7c2e0b1-4f32-4d2a-92b1-52643a60a7d9",
+  "attemptId": "9a1b2c3d-4e5f-6789-abcd-ef0123456789",
+  "skillId": "44556677-8899-0011-2233-445566778899",
+  "skillSlug": "spring-framework-ioc",
+  "adaptationId": "6b222662d4dccd78d201c897",
+  "status": "COMPLETED",
+  "errorMessage": null
 }
 ```
+*(On validation/processing failure, `status` is `"FAILED"`, `adaptationId` is `null`, and `errorMessage` contains the error string.)*
 
 #### Spring Boot Configuration (`application.properties`)
 ```properties
 spring.kafka.bootstrap-servers=${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
 spring.kafka.producer.key-serializer=org.apache.kafka.common.serialization.StringSerializer
-spring.kafka.producer.value-serializer=org.apache.kafka.common.serialization.StringSerializer
+spring.kafka.producer.value-serializer=org.springframework.kafka.support.serializer.JacksonJsonSerializer
+spring.kafka.producer.properties.spring.json.add.type.headers=false
 spring.kafka.consumer.group-id=gateway-group
 spring.kafka.consumer.auto-offset-reset=earliest
 spring.kafka.consumer.key-deserializer=org.apache.kafka.common.serialization.StringDeserializer
-spring.kafka.consumer.value-deserializer=org.apache.kafka.common.serialization.StringDeserializer
+spring.kafka.consumer.value-deserializer=org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+spring.kafka.consumer.properties.spring.deserializer.value.delegate.class=org.springframework.kafka.support.serializer.JacksonJsonDeserializer
+spring.kafka.consumer.properties.spring.json.trusted.packages=com.aiupskillingplatform.*
+spring.kafka.consumer.properties.spring.json.use.type.headers=false
+spring.kafka.consumer.properties.spring.json.value.default.type=com.aiupskillingplatform.dto.revisionroadmaps.RevisionRoadmapCompletedEvent
 ```
 
 Once `gateway` receives `roadmap.revision.completed` (or when the learner opens the roadmap page), `gateway` can fetch the full adaptation document via `GET /api/roadmaps/adaptations/me?userId=<uuid>&skillSlug=<slug>` and update checklist items via `PATCH /api/roadmaps/adaptations/:adaptationId/checklist`.

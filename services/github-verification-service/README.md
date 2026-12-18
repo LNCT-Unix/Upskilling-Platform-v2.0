@@ -9,7 +9,7 @@ Microservice for verifying user-submitted public GitHub repositories (whole repo
 ```text
 Browser ──HTTP (JWT)──▶ Spring Boot Gateway (:8080)
                            │
-                           ├─ Option A (Async Kafka - Recommended for AI steps):
+                           ├─ Option A (Async Kafka - Supported by this service, planned in Gateway):
                            │    ├─ 1. Produce ──▶ [github.verification.requested]
                            │    │        └─▶ Fetch repo/folder/file (Octokit) + Groq code check + 3 questions
                            │    │        └─▶ Save VerificationSession (MongoDB)
@@ -19,15 +19,14 @@ Browser ──HTTP (JWT)──▶ Spring Boot Gateway (:8080)
                            │             └─▶ Grade answers (Groq, up to 3 attempts) + update MongoDB
                            │             └─▶ Emit flat JSON ──▶ [github.verification.completed]
                            │
-                           ├─ Option B (Sync HTTP with x-internal-secret):
+                           ├─ Option B (Sync HTTP with x-internal-secret — Currently wired in Gateway):
                            │    ├─ POST /api/verify/start
                            │    ├─ GET  /api/verify/by-request/:requestId?userId=...
                            │    ├─ GET  /api/verify/:sessionId?userId=...
                            │    └─ POST /api/verify/:sessionId/submit  (also emits github.verification.completed on terminal PASSED/FAILED)
                            │
-                           └─ Gateway @KafkaListener:
-                                ├─ [github.verification.questions.generated] ──▶ Update status store / return questions to UI
-                                └─ [github.verification.completed]           ──▶ Unlock skill / record attempt in PostgreSQL
+                           └─ Gateway @KafkaListener (GitHubVerificationKafkaConsumer):
+                                └─ [github.verification.completed] ──▶ Update status store & set skill MASTERED in PostgreSQL
 ```
 
 ---
@@ -380,17 +379,17 @@ When triggered via Kafka (`github.verification.submission.requested`), emitted a
 
 ## Spring Boot (`gateway`) Wiring Guide
 
-This matches the existing Kafka & `RestClient` pattern used by `gateway` for `revision-roadmap-service` (`KafkaTopicConfig`, `RevisionRoadmapsClient`, `RoadmapKafkaProducer`, `RoadmapKafkaConsumer`).
+> **Current Gateway Wiring (`gateway/`):** Gateway currently invokes `POST /api/verify/start` and `POST /api/verify/:sessionId/submit` over sync HTTP (`GitHubVerificationClient`) and consumes `github.verification.completed` via `GitHubVerificationKafkaConsumer` (using the dedicated `githubVerificationKafkaListenerContainerFactory` in `GitHubVerificationKafkaConfig.java` so `StringDeserializer` handles flat Node.js JSON without disturbing `RoadmapKafkaConsumer`). The reference snippets below show both the active wiring and the optional full-async Kafka flow.
 
 ### 1. Configuration (`application.properties` & `.env`)
 ```properties
 # GitHub Verification Service (Node.js)
 github.verification.service.base-url=${GITHUB_VERIFICATION_SERVICE_BASE_URL:http://localhost:3002}
-github.verification.service.internal-secret=${GITHUB_VERIFICATION_INTERNAL_SECRET:${ROADMAP_SERVICE_INTERNAL_SECRET:my-super-secret-internal-key}}
+github.verification.service.internal-secret=${GITHUB_VERIFICATION_SERVICE_INTERNAL_SECRET:${INTERNAL_API_KEY:my-super-secret-internal-key}}
 
-# Kafka (already shared with revision-roadmap-service; ensure no __TypeId__ headers on Node topics)
+# Kafka (shared with revision-roadmap-service)
 spring.kafka.bootstrap-servers=${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
-spring.kafka.consumer.group-id=${KAFKA_CONSUMER_GROUP_ID:gateway-group}
+spring.kafka.consumer.group-id=gateway-group
 spring.kafka.consumer.auto-offset-reset=earliest
 ```
 

@@ -1,6 +1,6 @@
 # **Feature: IRT Assessment**
 
-**Author:** Dev Sharma | **Status:** Active | **Updated:** 2026-12-02  
+**Author:** Dev Sharma | **Status:** Active | **Updated:** 2026-12-18  
 **Module:** `gateway/src/main/java/com/aiupskillingplatform/controllers/IrtAssessment` & `frontend/src/components/assessment/Assessment.jsx`
 
 ---
@@ -20,9 +20,9 @@
 
 **Components**
 - `AssessmentController`: Exposes `/api/tracks/{trackSlug}/assessment/start` and `/answers`; validates request DTOs and passes Spring Security `Authentication`.
-- `AssessmentService`: Enforces the 12-skill track sequence, authenticates users, picks random questions by difficulty, grades answers, and unlocks `UserSkillMastery`.
+- `AssessmentService`: Enforces the 12-skill track sequence, resolves users from `Authentication`, picks random questions with adaptive difficulty stepping (`normalizeDifficulty`), grades answers, and unlocks `UserSkillMastery` via `SkillQuestionService.unlockSkill`.
 - `QuestionRepository` / `SkillRepository` / `UserSkillMasteryRepository` / `UserRepository`: JPA data access for questions, skill links, users, and mastery rows.
-- `Assessment.jsx`: React UI managing `start`, `test`, and `result` screens, +1/-1 display scoring, and JWT header injection.
+- `Assessment.jsx`: React UI managing `start`, `test`, and `result` screens, +1/-1 display scoring, and `apiFetch` (HttpOnly cookie + CSRF + automatic refresh) requests.
 
 **Stack:** React 19, Tailwind CSS v4, Java 21, Spring Boot 4.1.2, Spring Security (JWT), Spring Data JPA / Hibernate, PostgreSQL (JSONB), Flyway.
 
@@ -57,7 +57,7 @@ flowchart LR
 ## **3. Design**
 
 **Data**
-- `questions`: `id` (UUID PK), `question_text`, `question_type` (`MCQ`), `option_data` (JSONB), `correct_answer`, `explanation`, `difficulty`, `difficulty_parameter` (`-1.000` / `0.000` / `1.000`), `is_active`
+- `questions`: `id` (UUID PK), `question_text`, `question_type` (`MCQ`), `option_data` (JSONB), `correct_answer`, `explanation`, `difficulty`, `difficulty_parameter` (`DOUBLE PRECISION` via `V35`, `-1.000` / `0.000` / `1.000`), `is_active`
 - `question_skills`: `question_id` (FK), `skill_id` (FK) join table linking questions to skills
 - `user_skill_mastery`: `id` (UUID PK), `user_id` (FK), `skill_id` (FK), `status` (`LOCKED` / `UNLOCKED`), `mastery_score`, `confidence_score`, `evidence_count` *(unique on `user_id, skill_id`)*
 - `assessment_attempts` & `assessment_responses`: Defined in JPA entities (`IN_PROGRESS`, `COMPLETED`, `ABANDONED`) for future IRT attempt tracking; *not written by `AssessmentService` yet*.
@@ -83,10 +83,10 @@ flowchart LR
 
 **API**
 - `GET /api/tracks/{trackSlug}/assessment/start?difficulty=BEGINNER`
-  - Auth: JWT (`Authentication` required; `401` if anonymous/missing)
+  - Auth: Authenticated session (`SecurityConfig` `.anyRequest().authenticated()` via HttpOnly `access_token` cookie or `Bearer` JWT)
   - Response: `200 AssessmentStepResponse` (`questionIndex`, `questionNumber`, `totalQuestions`, `completed`, `skill`, `question`, `message`)
 - `POST /api/tracks/{trackSlug}/assessment/answers`
-  - Auth: JWT (`Authentication` required)
+  - Auth: Authenticated session + `X-XSRF-TOKEN` for cookie-authenticated requests
   - Request: `{ "questionId": "<uuid>", "selectedAnswer": "B", "difficulty": "BEGINNER" }` *(supports snake_case aliases `question_id`, `selected_answer`)*
   - Response: `200 AnswerResultResponse` (`correct`, `correctAnswer`, `explanation`, `next: AssessmentStepResponse`)
 
@@ -113,7 +113,7 @@ flowchart LR
 
 **Main flow**
 1. User clicks **Start Test** on `Assessment.jsx`; frontend redirects skill-specific query params (`skillId`/`skill`) to `/milestone-assessment/{id}`.
-2. Frontend calls `GET /api/tracks/{trackSlug}/assessment/start?difficulty=BEGINNER` with `Bearer <token>`.
+2. Frontend calls `GET /api/tracks/{trackSlug}/assessment/start?difficulty=BEGINNER` via `apiFetch` (sending HttpOnly `access_token` cookie).
 3. `AssessmentService` validates track and user, loads skill `0` (`variables-data-types`), picks a random active question, and returns `AssessmentStepResponse` without `correctAnswer`.
 4. User selects an option; frontend calls `POST /api/tracks/{trackSlug}/assessment/answers`.
 5. `AssessmentService` grades the answer, unlocks `user_skill_mastery` if correct, and returns `AnswerResultResponse` containing `next` (`answeredIndex + 1`, or `completed: true` at index `12`).
@@ -158,11 +158,11 @@ sequenceDiagram
 
 **Logic:**
 - 12 ordered skills in `backend-development`: `variables-data-types`, `classes-objects`, `list-set-map`, `relational-database-concepts`, `how-internet-works`, `spring-framework-ioc`, `operators-expressions`, `encapsulation`, `hashmap-internals`, `sql-fundamentals`, `client-server-architecture`, `dependency-injection-spring-beans`.
-- Grading compares `question.correctAnswer.trim().equalsIgnoreCase(selectedAnswer.trim())`.
-- `unlockIfLocked` only transitions `null` or `LOCKED` rows to `UNLOCKED`; `mastery_score`, `confidence_score`, and `evidence_count` remain `0.0` / `0`.
+- Grading compares `question.correctAnswer.trim().equalsIgnoreCase(selectedAnswer.trim())`, and `normalizeDifficulty(currentDifficulty, correct)` steps difficulty up/down (`BEGINNER` ↔ `MEDIUM` ↔ `HARD`) for the next question.
+- `SkillQuestionService.unlockSkill` only transitions `null` or `LOCKED` rows to `UNLOCKED`; `mastery_score`, `confidence_score`, and `evidence_count` remain `0.0` / `0`.
 
 **Security:**
-- Stateless JWT authentication (`jwt.expiration-ms` defaults to `864000000` ms / 10 days); `currentUser(auth)` rejects `AnonymousAuthenticationToken` with `401`.
+- Stateless JWT authentication (`jwt.expiration-ms` defaults to `864000000` ms / 10 days) via HttpOnly `access_token` cookie (with `Bearer` fallback) + rotating `refresh_token` cookies (`user_sessions`) and `XSRF-TOKEN` CSRF protection; `SecurityConfig` requires authentication on `/api/tracks/{trackSlug}/assessment/**` (`401` when missing/invalid).
 - `AssessmentQuestionDTO` omits `correctAnswer` and `explanation` until `submitAnswer` is called, preventing answer leakage in network responses.
 
 **Errors:**
@@ -195,9 +195,9 @@ sequenceDiagram
 
 ## **8. References**
 
-- Code: [AssessmentController.java](file:///e:/1.Code/ResumeProject1/Upskilling-Platform-v2.0/gateway/src/main/java/com/aiupskillingplatform/controllers/IrtAssessment/AssessmentController.java), [AssessmentService.java](file:///e:/1.Code/ResumeProject1/Upskilling-Platform-v2.0/gateway/src/main/java/com/aiupskillingplatform/services/assessment/AssessmentService.java), [Assessment.jsx](file:///e:/1.Code/ResumeProject1/Upskilling-Platform-v2.0/frontend/src/components/assessment/Assessment.jsx)
-- Docs: [AssessmentArchitecture.md](file:///e:/1.Code/ResumeProject1/Upskilling-Platform-v2.0/Documentation/Gateway/AssessmentArchitecture.md), [FRONTEND_GATEWAY_API_DOCS.md](file:///e:/1.Code/ResumeProject1/Upskilling-Platform-v2.0/gateway/FRONTEND_GATEWAY_API_DOCS.md)
-- Migrations & Entities: [V6__questions.sql](file:///e:/1.Code/ResumeProject1/Upskilling-Platform-v2.0/gateway/src/main/resources/db/migration/V6__questions.sql), [AssessmentAttempt.java](file:///e:/1.Code/ResumeProject1/Upskilling-Platform-v2.0/gateway/src/main/java/com/aiupskillingplatform/entities/AssessmentAttempt.java)
+- Code: [AssessmentController.java](../../gateway/src/main/java/com/aiupskillingplatform/controllers/IrtAssessment/AssessmentController.java), [AssessmentService.java](../../gateway/src/main/java/com/aiupskillingplatform/services/assessment/AssessmentService.java), [Assessment.jsx](../../frontend/src/components/assessment/Assessment.jsx)
+- Docs: [AssessmentArchitecture.md](./AssessmentArchitecture.md), [FeatureArchitectureGuide.md](../FeatureArchitectureGuide.md), [SystemDesign.md](../SystemDesign.md)
+- Migrations & Entities: [V6__questions.sql](../../gateway/src/main/resources/db/migration/V6__questions.sql), [V35__align_questions_difficulty_parameter_type.sql](../../gateway/src/main/resources/db/migration/V35__align_questions_difficulty_parameter_type.sql), [AssessmentAttempt.java](../../gateway/src/main/java/com/aiupskillingplatform/entities/AssessmentAttempt.java)
 
 ---
 

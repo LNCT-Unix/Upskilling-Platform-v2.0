@@ -45,6 +45,9 @@ revision-roadmap-service/
 │   └── services/
 │       ├── adaptationService.js              # Shared idempotent adaptation lookup/creation (HTTP + Kafka)
 │       └── aiService.js                      # Groq prompt/schema, URL & checklist sanitization, archiving
+├── test/
+│   ├── kafka.consumer.test.js                # Unit tests for Kafka consumer + DLT (node:test)
+│   └── kafka.live.test.js                    # Live Kafka round-trip test (auto-skips if :9092 unreachable)
 ├── .env.example
 ├── documentation.md                          # Spring Boot Team Integration Guide (HTTP + Kafka Contract)
 └── package.json
@@ -54,7 +57,7 @@ revision-roadmap-service/
 
 ## Environment Variables
 
-Copy `.env.example` to `.env` and fill in your values:
+Copy `.env.example` to `.env` and ensure Groq + Kafka variables are configured (note: `.env.example` still lists legacy `GEMINI_*` keys, whereas `src/services/aiService.js` reads `GROQ_API_KEY`, `GROQ_MODEL`, and `GROQ_BASE_URL`):
 
 ```env
 PORT=3000
@@ -84,6 +87,9 @@ npm install
 npm run dev                         # development with nodemon
 # or
 npm start                           # production
+
+# 3. Run unit & live Kafka tests (node --test)
+npm test
 ```
 
 - **Health Check:** `GET http://localhost:3000/` → `"Hello World"`
@@ -98,7 +104,7 @@ npm start                           # production
 | Topic | Direction | Purpose |
 | :--- | :--- | :--- |
 | `roadmap.revision.requested` | Consumed | Triggers AI revision roadmap generation on milestone failure (idempotent on `requestId` / `attemptId`). |
-| `roadmap.revision.completed` | Produced | Emitted when a new adaptation is created (`userId`, `adaptationId`, `skillSlug`). |
+| `roadmap.revision.completed` | Produced | Emitted as flat JSON (`requestId`, `userId`, `attemptId`, `skillId`, `skillSlug`, `adaptationId`, `status`, `errorMessage`) with `COMPLETED` or `FAILED`. |
 | `roadmap.revision.requested.dlt` | Produced | Dead-letter topic for malformed JSON, validation errors, or failed processing. |
 
 ### HTTP Endpoints (`/api/roadmaps`)

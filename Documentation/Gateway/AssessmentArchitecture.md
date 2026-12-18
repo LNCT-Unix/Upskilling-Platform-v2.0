@@ -3,7 +3,7 @@
 ## Overview (In Simple Points)
 
 1. **Fixed Skill Sequence per Track**: Each track (currently `backend-development`) maps to an ordered list of **12 core skills** in `AssessmentService`.
-2. **Authentication Required**: Both starting an assessment and submitting answers require a valid JWT (`currentUser(auth)` returns `401 Unauthorized` if the user is not logged in).
+2. **Authentication Required**: `/api/tracks/{trackSlug}/assessment/**` requires an authenticated session (`SecurityConfig` `.anyRequest().authenticated()`, using HttpOnly `access_token` cookie or `Bearer` JWT; `AssessmentService.currentUser(auth)` loads the user by email).
 3. **Starting the Assessment (`GET /api/tracks/{trackSlug}/assessment/start`)**:
    - Looks up the 12-skill list for the requested `trackSlug`.
    - Normalizes the requested `difficulty` (`BEGINNER`, `MEDIUM`, or `HARD`, defaulting to `BEGINNER`).
@@ -11,8 +11,8 @@
 4. **Submitting an Answer (`POST /api/tracks/{trackSlug}/assessment/answers`)**:
    - **Step 1 — Validation & Lookups**: Verifies the track, authenticates the user, fetches the `questionId` (`404` if missing), resolves its linked skill (`404` if unlinked), and finds the skill's position (`answeredIndex`) in the track's assessment list (`400` if it does not belong to the track).
    - **Step 2 — Grading**: Compares `selectedAnswer` with `question.correctAnswer` (trimmed, case-insensitive) to set `correct = true` or `false`.
-   - **Step 3 — Skill Unlocking**: If `correct == true`, calls `unlockIfLocked(user, skill)`. If the user has no `user_skill_mastery` row for that skill yet, it creates one; if the status is `null` or `LOCKED`, it updates the status to `UNLOCKED` and saves it.
-   - **Step 4 — Next Question / Completion**: Builds the next step at `answeredIndex + 1`:
+   - **Step 3 — Skill Unlocking**: If `correct == true`, calls `skillQuestionService.unlockSkill(user, skill)`. If the user has no `user_skill_mastery` row for that skill yet, it creates one; if the status is `null` or `LOCKED`, it updates the status to `UNLOCKED` and saves it.
+   - **Step 4 — Adaptive Next Question / Completion**: Computes the next difficulty via `normalizeDifficulty(currentDifficulty, correct)` (`BEGINNER` ↔ `MEDIUM` ↔ `HARD`) and builds the next step at `answeredIndex + 1`:
      - If `index >= 12`, returns `completed = true` with `question = null` and `"Assessment completed successfully."`.
      - Otherwise, loads the next active skill and picks a question for it, returning `AnswerResultResponse` (`correct`, `correctAnswer`, `explanation`, and `next`).
 
@@ -45,22 +45,23 @@ flowchart TD
     end
 
     CorrectTrue --> FindMastery
-    CorrectFalse --> BuildStep
 
-    subgraph S3["3. unlockIfLocked"]
+    subgraph S3["3. skillQuestionService.unlockSkill"]
         FindMastery["masteryRepository.findByUserIdAndSkillId"] --> MasteryExists{"Mastery row exists?"}
-        MasteryExists -- "No" --> CreateLocked["Create new row with status LOCKED"]
+        MasteryExists -- "No" --> CreateLocked["Create new row (User, Skill)"]
         MasteryExists -- "Yes" --> StatusCheck{"status null or LOCKED?"}
         CreateLocked --> StatusCheck
         StatusCheck -- "Yes" --> SetUnlocked["Set UNLOCKED and save"]
         StatusCheck -- "No" --> KeepStatus["Keep current status"]
     end
 
-    SetUnlocked --> BuildStep
-    KeepStatus --> BuildStep
+    SetUnlocked --> NextDiff
+    KeepStatus --> NextDiff
+    CorrectFalse --> NextDiff["normalizeDifficulty(currentDifficulty, correct)"]
+    NextDiff --> BuildStep
 
     subgraph S4["4. buildStep for next question"]
-        BuildStep["buildStep(slugs, answeredIndex + 1, difficulty, user)"] --> IndexCheck{"index >= total?"}
+        BuildStep["buildStep(slugs, answeredIndex + 1, nextDifficulty, user)"] --> IndexCheck{"index >= total?"}
         IndexCheck -- "Yes" --> Completed["Completed response, question is null"]
         IndexCheck -- "No" --> FindActiveSkill["findBySlugAndActiveTrue"]
         FindActiveSkill -- "Missing" --> Err404Skill["404 Skill not found"]
