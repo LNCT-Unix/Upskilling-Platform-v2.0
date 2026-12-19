@@ -22,6 +22,7 @@ const GitHubConnect = lazy(() => import('./components/github/GitHubConnect'));
 
 // Coding workspace
 const CodingWorkspace = lazy(() => import('./components/coding/CodingWorkspace'));
+const CodeVerification = lazy(() => import('./components/coding/CodeVerification'));
 
 // Loading fallback component
 function PageLoader() {
@@ -52,6 +53,12 @@ function App() {
           <Route
             path="/coding-workspace/:skillId"
             element={<CodingWorkspace />}
+          />
+
+          {/* GitHub code verification test */}
+          <Route
+            path="/coding-verify/:skillSlug"
+            element={<CodeVerification />}
           />
 
           {/* Application pages sharing persistent Navbar */}
