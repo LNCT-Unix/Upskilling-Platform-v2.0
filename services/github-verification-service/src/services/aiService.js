@@ -64,7 +64,7 @@ async function callGroqJson({
         instructions,
         input: prompt,
         temperature,
-        max_output_tokens: 4096,
+        max_output_tokens: 2048,
         reasoning: { effort: "low" },
         text: { format: formatConfig }
       },
