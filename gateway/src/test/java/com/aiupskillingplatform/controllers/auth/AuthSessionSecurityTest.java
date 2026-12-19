@@ -53,7 +53,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "jwt.secret=58318d0a252b40e367b3dbe80070b8cbcca8c638d188ee45cab3ab1a653483a5",
         "jwt.expiration-ms=900000",
         "jwt.refresh-expiration-ms=2592000000",
-        "app.cookie.secure=false"
+        "app.cookie.secure=false",
+        "app.rate-limit.enabled=false"
 })
 class AuthSessionSecurityTest {
 
