@@ -19,6 +19,9 @@ function OAuthCallback() {
     requestStarted.current = true;
 
     async function exchangeCode() {
+      const returnTo = sessionStorage.getItem("github_oauth_return_to");
+      sessionStorage.removeItem("github_oauth_return_to");
+
       try {
         // 1. Extract temporary code from callback URL
         const params = new URLSearchParams(
@@ -80,6 +83,18 @@ function OAuthCallback() {
         // 5. Update authentication state
         setAuthSession(null, user);
 
+        const githubUsername = user.githubUsername || user.username;
+        if (githubUsername) {
+          localStorage.setItem(
+            "github_connection",
+            JSON.stringify({
+              username: githubUsername,
+              method: "OAuth",
+              connectedAt: new Date().toISOString(),
+            })
+          );
+        }
+
         // 6. Remove code from browser URL
         window.history.replaceState(
           {},
@@ -87,15 +102,34 @@ function OAuthCallback() {
           window.location.pathname
         );
 
-        // 7. Redirect to dashboard
-        navigate("/dashboard", { replace: true });
+        // 7. Redirect back to caller or dashboard
+        if (returnTo) {
+          navigate(returnTo, {
+            replace: true,
+            state: {
+              openGitHub: true,
+              ...(githubUsername
+                ? {}
+                : { githubAuthError: "GitHub authentication succeeded, but no GitHub username was returned." }),
+            },
+          });
+          return;
+        }
 
+        navigate("/dashboard", { replace: true });
       } catch (err) {
         console.error("OAuth Error:", err);
+        const message = err.message || "Unable to complete GitHub login.";
 
-        setError(
-          err.message || "Unable to complete GitHub login."
-        );
+        if (returnTo) {
+          navigate(returnTo, {
+            replace: true,
+            state: { openGitHub: true, githubAuthError: message },
+          });
+          return;
+        }
+
+        setError(message);
       }
     }
 
