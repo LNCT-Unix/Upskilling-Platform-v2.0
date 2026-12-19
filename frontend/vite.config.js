@@ -10,16 +10,15 @@ export default defineConfig({
     host: '0.0.0.0',
     proxy: {
       '/api': {
-        target: 'http://localhost:8080',
+        target: ' https://bali-template-observations-transmission.trycloudflare.com ',
         changeOrigin: true,
-        secure: false,
+        secure: true,
         cookieDomainRewrite: 'localhost',
       },
     },
   },
   test: {
-    globals: true,
-    environment: 'jsdom',
-    setupFiles: './src/test/setup.js',
-  },
+    globals: true,  
+    environment: 'jsdom', 
+    setupFiles: './src/test/setup.js',},
 })
