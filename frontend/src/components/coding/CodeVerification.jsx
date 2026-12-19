@@ -12,7 +12,7 @@ function getOptions(question) {
     return options.map((option, index) =>
       typeof option === "string"
         ? { key: String.fromCharCode(65 + index), text: option }
-        : { key: option.key ?? option.id ?? index, text: option.text ?? option.label ?? option.value }
+        : { key: String(option.key ?? option.id ?? index), text: option.text ?? option.label ?? option.value }
     );
   }
   if (options && typeof options === "object") {
@@ -42,6 +42,13 @@ export default function CodeVerification() {
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState("");
   const startedRef = useRef(false);
+  const pollRunRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      pollRunRef.current += 1;
+    };
+  }, []);
 
   const call = useCallback(
     async (path, options = {}) => {
@@ -66,6 +73,7 @@ export default function CodeVerification() {
   );
 
   const startTest = useCallback(async () => {
+    pollRunRef.current += 1;
     setLoading(true);
     setError("");
     setResult(null);
@@ -101,11 +109,14 @@ export default function CodeVerification() {
   // Wait for the Kafka event so the roadmap sees the updated skill status.
   const syncStatus = useCallback(
     async (id) => {
+      const runId = ++pollRunRef.current;
       for (let attempt = 0; attempt < 8; attempt++) {
         const current = await call(`/github/verify/sessions/${encodeURIComponent(id)}/status`).catch(() => null);
+        if (pollRunRef.current !== runId) return;
         if (current) setStatus(current);
         if (current?.kafkaSynced) break;
         await new Promise((resolve) => setTimeout(resolve, 1500));
+        if (pollRunRef.current !== runId) return;
       }
     },
     [call]
@@ -113,7 +124,7 @@ export default function CodeVerification() {
 
   const verifyCode = async () => {
     if (!sessionId || verifying) return;
-    const userAnswers = answers.map((answer) => (answer || "").trim());
+    const userAnswers = answers.map((answer) => String(answer ?? "").trim());
     if (userAnswers.some((answer) => !answer)) {
       setError("Please answer every question before verifying.");
       return;
