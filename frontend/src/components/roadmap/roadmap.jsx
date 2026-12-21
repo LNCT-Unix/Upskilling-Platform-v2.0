@@ -427,72 +427,12 @@ export default function Roadmap() {
                 state: {
                     stepId: id,
                     stepTitle: title,
-                    topics: topics.map((topic) => getTopicName(topic)),
-                },
-            });
-        },
-        [navigate]
-    );
-
-    // Open the coding verification test for the selected roadmap step.
-    const openCodingTest = useCallback(
-        (step) => {
-            const id = getStepId(step);
-            const title = getStepTitle(step);
-            const topics = getStepTopics(step);
-            const skillIdentifier =
-                step.skillSlug ||
-                step.skillId ||
-                step.slug ||
-                (title || "")
-                    .toLowerCase()
-                    .replace(/\band\b/g, "")
-                    .replace(/[^a-z0-9]+/g, "-")
-                    .replace(/^-|-$/g, "");
-
-            navigate(`/coding-verify/${encodeURIComponent(skillIdentifier)}`, {
-                state: {
-                    stepId: id,
-                    stepTitle: title,
                     track,
                     skillId: step.skillId || "",
                     skillSlug: step.skillSlug || "",
                     topics: topics.map((topic) => getTopicName(topic)),
                 },
             });
-        },
-        [navigate, track]
-    );
-
-    // Open the coding questions workspace (frontend verification) for the selected roadmap step.
-    const openCodingWorkspace = useCallback(
-        (step) => {
-            const id = getStepId(step);
-            const title = getStepTitle(step);
-            const topics = getStepTopics(step);
-            const skillIdentifier =
-                step.skillSlug ||
-                step.skillId ||
-                step.slug ||
-                (title || "")
-                    .toLowerCase()
-                    .replace(/\band\b/g, "")
-                    .replace(/[^a-z0-9]+/g, "-")
-                    .replace(/^-|-$/g, "");
-
-            navigate(
-                `/coding-workspace/${encodeURIComponent(skillIdentifier)}?track=${encodeURIComponent(track)}`,
-                {
-                    state: {
-                        stepId: id,
-                        stepTitle: title,
-                        track,
-                        skillId: step.skillId || "",
-                        skillSlug: step.skillSlug || "",
-                        topics: topics.map((topic) => getTopicName(topic)),
-                    },
-                }
-            );
         },
         [navigate, track]
     );
@@ -929,7 +869,7 @@ export default function Roadmap() {
                                                 );
                                             })}
 
-                                            {/* Show Quiz and Coding Test only after every topic is completed */}
+                                            {/* Show the Quiz button only after every topic is completed */}
                                             {allTopicsCompleted && !milestoneFailed && (
                                                 <div className="mt-5 flex flex-wrap justify-end gap-3 border-t border-gray-200 pt-4">
                                                     <button
@@ -938,22 +878,6 @@ export default function Roadmap() {
                                                         className="rounded-full bg-violet-600 px-6 py-3 text-sm font-semibold text-white hover:bg-violet-700 transition-all cursor-pointer"
                                                     >
                                                         Take Quiz →
-                                                    </button>
-
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => openCodingWorkspace(step)}
-                                                        className="rounded-full bg-emerald-600 px-6 py-3 text-sm font-semibold text-white hover:bg-emerald-700 transition-all cursor-pointer"
-                                                    >
-                                                        Coding Questions →
-                                                    </button>
-
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => openCodingTest(step)}
-                                                        className="rounded-full bg-slate-800 px-6 py-3 text-sm font-semibold text-white hover:bg-slate-900 transition-all cursor-pointer"
-                                                    >
-                                                        {isMilestonePassed(step) ? "Verify Code →" : "Take Test →"}
                                                     </button>
                                                 </div>
                                             )}
