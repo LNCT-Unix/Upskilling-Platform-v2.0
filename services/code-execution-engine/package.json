@@ -1,10 +1,12 @@
 {
   "name": "code-execution-engine",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Sandboxed code execution microservice",
+  "main": "src/app.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node --env-file-if-exists=.env src/app.js",
+    "dev": "node --watch --env-file-if-exists=.env src/app.js",
+    "test": "node --test test/*.test.js"
   },
   "keywords": [],
   "author": "",
@@ -15,12 +17,5 @@
     "express": "^5.3.0",
     "tar-stream": "^3.3.0",
     "zod": "^4.6.7"
-  },
-  "devDependencies": {
-    "@types/dockerode": "^4.0.2",
-    "@types/express": "^5.0.6",
-    "@types/node": "^26.6.11",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
   }
 }

@@ -10,7 +10,7 @@ export default defineConfig({
     host: '0.0.0.0',
     proxy: {
       '/api': {
-        target: 'http://localhost:8080', // yahan apna deployed backend URL
+        target: ' https://bali-template-observations-transmission.trycloudflare.com ',
         changeOrigin: true,
         secure: true,
         cookieDomainRewrite: 'localhost',
@@ -18,8 +18,7 @@ export default defineConfig({
     },
   },
   test: {
-    globals: true,
-    environment: 'jsdom',
-    setupFiles: './src/test/setup.js',
-  },
+    globals: true,  
+    environment: 'jsdom', 
+    setupFiles: './src/test/setup.js',},
 })

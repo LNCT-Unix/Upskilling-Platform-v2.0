@@ -3,27 +3,23 @@ const MilestoneAdaptation = require("../models/MilestoneAdaptation.js");
 
 const MODEL_NAME = (process.env.GROQ_MODEL || "openai/gpt-oss-20b").trim();
 const GROQ_BASE_URL = (process.env.GROQ_BASE_URL || "https://api.groq.com/openai/v1").trim();
-const ADAPTATION_PROMPT_VERSION = "milestone-adaptation-v1";
+const ADAPTATION_PROMPT_VERSION = "milestone-adaptation-v2";
 const AI_TIMEOUT_MS = 45000;
+const RESOURCE_TYPES = new Set(["video", "tutorial", "documentation", "article", "course"]);
 
-let cachedAiClient = null;
-let cachedApiKey = null;
+let cachedClient = null;
+let cachedKey = null;
 
 function getAiClient() {
   const apiKey = process.env.GROQ_API_KEY?.trim();
-  if (!apiKey) {
-    throw createAiError("Server misconfigured: GROQ_API_KEY missing");
-  }
+  if (!apiKey) throw createAiError("Server misconfigured: GROQ_API_KEY missing");
 
-  if (!cachedAiClient || cachedApiKey !== apiKey) {
-    cachedAiClient = new OpenAI({ apiKey, baseURL: GROQ_BASE_URL });
-    cachedApiKey = apiKey;
+  if (!cachedClient || cachedKey !== apiKey) {
+    cachedClient = new OpenAI({ apiKey, baseURL: GROQ_BASE_URL });
+    cachedKey = apiKey;
   }
-
-  return cachedAiClient;
+  return cachedClient;
 }
-
-const RESOURCE_TYPES = ["video", "tutorial", "documentation", "article", "course"];
 
 function createAiError(message) {
   const err = new Error(message);
@@ -31,219 +27,185 @@ function createAiError(message) {
   return err;
 }
 
-function isValidHttpsUrl(rawUrl) {
+function parseJson(rawText) {
+  const cleaned = String(rawText || "")
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+
   try {
-    const parsed = new URL(rawUrl);
-    return parsed.protocol === "https:";
+    return JSON.parse(cleaned);
   } catch {
-    return false;
-  }
-}
-
-function sanitizeResources(rawResources, { excludedUrls = new Set(), allowedTypes = RESOURCE_TYPES } = {}) {
-  if (!Array.isArray(rawResources)) return [];
-
-  const valid = rawResources
-    .filter((r) => r && typeof r.url === "string" && isValidHttpsUrl(r.url.trim()))
-    .map((r) => ({
-      title: String(r.title || "").trim(),
-      url: r.url.trim(),
-      type: allowedTypes.includes(r.type) ? r.type : "article",
-      platform: String(r.platform || "").trim(),
-      description: String(r.description || "").trim()
-    }))
-    .filter((r) => r.title && r.url);
-
-  const alternativeOnly = valid.filter((r) => !excludedUrls.has(r.url));
-  return alternativeOnly.length > 0 ? alternativeOnly : valid;
-}
-
-async function callGroqJson(prompt, schema, userId, label) {
-  const ai = getAiClient();
-  const aiStart = Date.now();
-  const baseInstructions =
-    "You are an expert technical tutor. Respond strictly with valid JSON matching the requested schema. Top-level keys must be summary (string), topics (array), and checklist (flat array of {itemId, topicId, task} objects).";
-
-  const sendRequest = (formatConfig, instructions) =>
-    ai.responses.create(
-      {
-        model: MODEL_NAME,
-        instructions,
-        input: prompt,
-        temperature: 0.2,
-        max_output_tokens: 4096,
-        reasoning: { effort: "low" },
-        text: { format: formatConfig }
-      },
-      { signal: AbortSignal.timeout(AI_TIMEOUT_MS) }
-    );
-
-  let response;
-  try {
-    try {
-      response = await sendRequest(
-        { type: "json_schema", name: "milestone_adaptation", strict: false, schema },
-        baseInstructions
-      );
-    } catch (firstErr) {
-      if (firstErr?.code !== "json_validate_failed") throw firstErr;
-      console.warn(`[AI] Groq schema validation failed for ${label}; retrying with json_object`);
-      response = await sendRequest(
-        { type: "json_object" },
-        `${baseInstructions}\n\nJSON Schema:\n${JSON.stringify(schema)}`
-      );
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
+    if (start !== -1 && end > start) {
+      return JSON.parse(cleaned.slice(start, end + 1));
     }
-    console.log(`[AI] Groq (${MODEL_NAME}) ${label} responded in ${Date.now() - aiStart}ms for userId=${userId}`);
-  } catch (err) {
-    console.error("[AI ERROR] Groq request failed:", {
-      message: err.message,
-      name: err.name,
-      status: err.status,
-      code: err.code,
-      durationMs: Date.now() - aiStart,
-      model: MODEL_NAME,
-      userId
-    });
-
-    throw createAiError(
-        `AI ${label} generation failed: ${err.message}`
-    );
-  }
-
-  try {
-    if (!response?.output_text) {
-      throw new Error("Empty response output_text");
-    }
-    return JSON.parse(response.output_text);
-  } catch {
     throw createAiError("AI returned malformed JSON");
   }
 }
 
-const milestoneAdaptationSchema = {
-  type: "object",
-  additionalProperties: false,
-  properties: {
-    summary: { type: "string" },
-    topics: {
-      type: "array",
-      items: {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-          topicId: { type: "string" },
-          name: { type: "string" },
-          reason: { type: "string" },
-          keyPoints: {
-            type: "array",
-            items: { type: "string" }
-          },
-          resources: {
-            type: "array",
-            items: {
-              type: "object",
-              additionalProperties: false,
-              properties: {
-                title: { type: "string" },
-                url: { type: "string" },
-                type: {
-                  type: "string",
-                  description: `One of: ${RESOURCE_TYPES.join(", ")}`
-                },
-                platform: { type: "string" },
-                description: { type: "string" }
-              },
-              required: ["title", "url", "type", "platform", "description"]
-            }
-          }
-        },
-        required: ["topicId", "name", "reason", "keyPoints", "resources"]
-      }
-    },
-    checklist: {
-      type: "array",
-      items: {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-          itemId: { type: "string" },
-          topicId: { type: "string" },
-          task: { type: "string" }
-        },
-        required: ["itemId", "topicId", "task"]
-      }
+async function callGroqJson(prompt, userId) {
+  const ai = getAiClient();
+  const start = Date.now();
+  const systemPrompt =
+    "You are an expert technical tutor. Respond ONLY with a valid JSON object matching the exact structure shown in the prompt.";
+
+  const request = (useJsonMode) =>
+    ai.chat.completions.create(
+      {
+        model: MODEL_NAME,
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: prompt },
+        ],
+        temperature: 0.2,
+        max_tokens: 4096,
+        ...(useJsonMode ? { response_format: { type: "json_object" } } : {}),
+      },
+      { signal: AbortSignal.timeout(AI_TIMEOUT_MS) }
+    );
+
+  try {
+    let completion;
+    try {
+      completion = await request(true);
+    } catch (err) {
+      if (err?.status !== 400) throw err;
+      console.warn(`[AI] json_object mode rejected (${err.message}); retrying without response_format`);
+      completion = await request(false);
     }
-  },
-  required: ["summary", "topics", "checklist"]
-};
+
+    const content = completion?.choices?.[0]?.message?.content;
+    console.log(`[AI] Groq (${MODEL_NAME}) responded in ${Date.now() - start}ms for userId=${userId}`);
+    return parseJson(content);
+  } catch (err) {
+    if (err.statusCode === 502) throw err;
+    console.error("[AI ERROR] Groq request failed:", {
+      message: err.message,
+      status: err.status,
+      durationMs: Date.now() - start,
+      model: MODEL_NAME,
+      userId,
+    });
+    throw createAiError(`AI milestone-adaptation generation failed: ${err.message}`);
+  }
+}
+
+function sanitizeResources(rawResources, excludedUrls) {
+  if (!Array.isArray(rawResources)) return [];
+
+  const valid = rawResources
+    .map((r) => {
+      const url = typeof r?.url === "string" ? r.url.trim() : "";
+      const title = String(r?.title || "").trim();
+      if (!title || !url.startsWith("https://")) return null;
+      return {
+        title,
+        url,
+        type: RESOURCE_TYPES.has(r.type) ? r.type : "article",
+        platform: String(r.platform || "").trim(),
+        description: String(r.description || "").trim(),
+      };
+    })
+    .filter(Boolean);
+
+  const fresh = valid.filter((r) => !excludedUrls.has(r.url));
+  return fresh.length > 0 ? fresh : valid;
+}
 
 function validateAndSanitizeAdaptation(parsed, existingResourceUrls = []) {
   if (!parsed || !Array.isArray(parsed.topics) || parsed.topics.length === 0) {
     throw createAiError("AI returned no remediation topics");
   }
 
-  const excludedUrls = new Set(
-    existingResourceUrls.map((u) => String(u || "").trim()).filter(Boolean)
-  );
-  const seenTopicIds = new Set();
+  const excludedUrls = new Set(existingResourceUrls.map((u) => String(u || "").trim()).filter(Boolean));
+  const topicIds = new Set();
 
-  const topics = parsed.topics.map((topic, idx) => {
-    const rawId = typeof topic.topicId === "string" ? topic.topicId.trim() : "";
-    const topicId = rawId && !seenTopicIds.has(rawId) ? rawId : `topic-${idx + 1}`;
-    seenTopicIds.add(topicId);
-
-    const name = String(topic.name || "").trim();
-    if (!name) {
-      throw createAiError(`Remediation topic ${topicId} has empty name`);
-    }
-
-    const resources = sanitizeResources(topic.resources, { excludedUrls });
-    if (resources.length === 0) {
-      throw createAiError(`Remediation topic ${topicId} has no valid https:// resources`);
-    }
+  const topics = parsed.topics.map((t, i) => {
+    const rawId = typeof t?.topicId === "string" ? t.topicId.trim() : "";
+    const topicId = rawId && !topicIds.has(rawId) ? rawId : `topic-${i + 1}`;
+    topicIds.add(topicId);
 
     return {
       topicId,
-      name,
-      reason: String(topic.reason || "").trim(),
-      keyPoints: Array.isArray(topic.keyPoints)
-        ? topic.keyPoints.map((p) => String(p).trim()).filter(Boolean)
-        : [],
-      resources
+      name: String(t?.name || t?.title || t?.topicName || `Topic ${i + 1}`).trim(),
+      reason: String(t?.reason || "").trim(),
+      keyPoints: Array.isArray(t?.keyPoints) ? t.keyPoints.map((p) => String(p).trim()).filter(Boolean) : [],
+      resources: sanitizeResources(t?.resources, excludedUrls),
     };
   });
 
-  const seenItemIds = new Set();
-  const rawChecklistInput = Array.isArray(parsed.checklist) ? parsed.checklist : [];
-  const rawChecklist =
-    rawChecklistInput.length === 1 && Array.isArray(rawChecklistInput[0]?.checklist)
-      ? rawChecklistInput[0].checklist
-      : rawChecklistInput;
-  const checklist = rawChecklist
+  const rawChecklist = Array.isArray(parsed.checklist) ? parsed.checklist : [];
+  let checklist = rawChecklist
     .filter((item) => item && String(item.task || "").trim())
-    .map((item, idx) => {
-      const rawId = typeof item.itemId === "string" ? item.itemId.trim() : "";
-      const itemId = rawId && !seenItemIds.has(rawId) ? rawId : `check-${idx + 1}`;
-      seenItemIds.add(itemId);
-
+    .map((item, i) => {
       const topicRef = typeof item.topicId === "string" ? item.topicId.trim() : "";
       return {
-        itemId,
-        topicId: seenTopicIds.has(topicRef) ? topicRef : null,
+        itemId: typeof item.itemId === "string" && item.itemId.trim() ? item.itemId.trim() : `check-${i + 1}`,
+        topicId: topicIds.has(topicRef) ? topicRef : null,
         task: String(item.task).trim(),
-        completed: false
+        completed: false,
       };
     });
 
   if (checklist.length === 0) {
-    throw createAiError("AI returned an empty remediation checklist");
+    checklist = topics.map((t, i) => ({
+      itemId: `check-${i + 1}`,
+      topicId: t.topicId,
+      task: `Review ${t.name} and practice key concepts`,
+      completed: false,
+    }));
   }
 
   return {
     summary: String(parsed.summary || "").trim(),
     topics,
-    checklist
+    checklist,
   };
+}
+
+function buildPrompt({ displaySkill, skillSlug, score, totalQuestions, wrongQuestions, existingTopics, existingResourceUrls }) {
+  return `Create a focused study recovery plan for a learner who failed the "${displaySkill}" (${skillSlug}) milestone (${score}/${totalQuestions}).
+
+Missed questions:
+${JSON.stringify(wrongQuestions)}
+
+Existing roadmap topics:
+${JSON.stringify(existingTopics)}
+
+Do NOT repeat these URLs:
+${JSON.stringify(existingResourceUrls)}
+
+Return a JSON object with this exact shape:
+{
+  "summary": "Brief diagnostic summary of gaps to reinforce",
+  "topics": [
+    {
+      "topicId": "topic-1",
+      "name": "Clear topic name",
+      "reason": "Why this topic matters based on missed questions",
+      "keyPoints": ["Concise takeaway 1", "Concise takeaway 2"],
+      "resources": [
+        {
+          "title": "Resource title",
+          "url": "https://...",
+          "type": "video | tutorial | documentation | article | course",
+          "platform": "Source name",
+          "description": "What the learner will gain"
+        }
+      ]
+    }
+  ],
+  "checklist": [
+    { "itemId": "check-1", "topicId": "topic-1", "task": "Concrete action step" }
+  ]
+}
+
+Guidelines:
+- Include 2-4 focused topics with 2-4 keyPoints and 1-3 real https:// resources each.
+- Include 4-6 actionable checklist items linked to a valid topicId.`;
 }
 
 async function generateMilestoneAdaptation({
@@ -257,32 +219,20 @@ async function generateMilestoneAdaptation({
   totalQuestions = 8,
   wrongQuestions = [],
   existingTopics = [],
-  existingResourceUrls = []
+  existingResourceUrls = [],
 }) {
   const displaySkill = skillName || skillSlug;
-  const prompt = `
-You are an expert technical tutor helping a learner who failed a milestone test for a single skill.
-Do NOT generate a full multi-step career roadmap.
-Generate ONLY a focused conceptual recovery plan for this failed milestone:
-1. A short diagnostic summary of what the learner needs to reinforce.
-2. A focused list of 2-4 study topics with alternative conceptual resources (different explanations/angles from the static roadmap).
-3. A practical step-by-step study checklist to prepare for retaking the milestone test.
+  const prompt = buildPrompt({
+    displaySkill,
+    skillSlug,
+    score,
+    totalQuestions,
+    wrongQuestions,
+    existingTopics,
+    existingResourceUrls,
+  });
 
-Failed Milestone Skill: ${displaySkill} (slug: ${skillSlug})
-Score: ${score } / ${totalQuestions}
-Questions Answered Incorrectly: ${JSON.stringify(wrongQuestions)}
-Existing Static Roadmap Topics for this Skill: ${JSON.stringify(existingTopics)}
-Already Seen Resource URLs (DO NOT repeat these URLs): ${JSON.stringify(existingResourceUrls)}
-
-Rules:
-- Focus strictly on "${displaySkill}" and the weak concepts shown in the missed questions.
-- Use sequential topicIds ("topic-1", "topic-2", ...) and checklist itemIds ("check-1", "check-2", ...).
-- For each topic, include 2-4 concise conceptual "keyPoints" and 2-3 alternative "resources" with real, working "https://" URLs (avoid repeating any URL in Already Seen Resource URLs).
-- Mix resource types ("video", "tutorial", "documentation", "article", "course") emphasizing clear conceptual intuition and worked examples.
-- Create 4-8 concrete, checkable items in "checklist" linked to the relevant "topicId".
-`;
-
-  const parsed = await callGroqJson(prompt, milestoneAdaptationSchema, userId, "milestone-adaptation");
+  const parsed = await callGroqJson(prompt, userId);
   const { summary, topics, checklist } = validateAndSanitizeAdaptation(parsed, existingResourceUrls);
 
   const scopeFilter = skillSlug ? { userId, skillSlug } : { userId, skillId };
@@ -303,8 +253,8 @@ Rules:
     generation: {
       model: MODEL_NAME,
       promptVersion: ADAPTATION_PROMPT_VERSION,
-      createdAt: new Date()
-    }
+      createdAt: new Date(),
+    },
   });
 
   await MilestoneAdaptation.updateMany(
@@ -318,5 +268,5 @@ Rules:
 
 module.exports = {
   generateMilestoneAdaptation,
-  validateAndSanitizeAdaptation
+  validateAndSanitizeAdaptation,
 };

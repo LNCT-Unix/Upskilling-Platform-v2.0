@@ -37,6 +37,7 @@ export function setAuthSession(_token, user) {
 export function clearAuthSession() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
+  localStorage.removeItem("github_connection");
 }
 
 export function getCsrfToken() {

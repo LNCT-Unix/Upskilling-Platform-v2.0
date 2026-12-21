@@ -5,7 +5,12 @@ const IGNORED_PATH_PATTERNS = [
   /\/node_modules\//,
   /^dist\//,
   /^build\//,
+  /^target\//,
   /^\.git\//,
+  /^\.github\//,
+  /^\.mvn\//,
+  /^\.gradle\//,
+  /(^|\/)(mvnw|mvnw\.cmd|gradlew|gradlew\.bat)$/i,
   /^\.(editorconfig|gitignore|gitattributes)$/i,
   /\/LICENSE(\..*)?$/i,
   /^LICENSE(\..*)?$/i,
@@ -13,11 +18,13 @@ const IGNORED_PATH_PATTERNS = [
   /yarn\.lock$/,
   /pnpm-lock\.yaml$/,
   /\.env/i,
-  /\.(png|jpg|jpeg|gif|svg|ico|woff|woff2|ttf|pdf|zip|exe|bin)$/i,
+  /\.(png|jpg|jpeg|gif|svg|ico|woff|woff2|ttf|pdf|zip|exe|bin|jar|class)$/i,
 ];
 
-const MAX_FILES = 10;
-const MAX_TOTAL_CHARS = 20000;
+const SOURCE_CODE_EXT = /\.(java|kt|scala|js|jsx|mjs|cjs|ts|tsx|py|go|rs|c|h|cpp|hpp|cs|rb|php|swift|sql)$/i;
+
+const MAX_FILES = 6;
+const MAX_TOTAL_CHARS = 8000;
 
 function createOctokit(token) {
   return new Octokit({
@@ -139,10 +146,13 @@ export async function fetchPublicRepoForVerification({
     recursive: "1",
   });
 
-  const candidatePaths = (treeData.tree || [])
+  const allRelevant = (treeData.tree || [])
     .filter((item) => item.type === "blob" && matchesTargetPath(item.path, targetPath) && isRelevantFile(item.path))
-    .slice(0, MAX_FILES)
     .map((item) => item.path);
+
+  const sourceFiles = allRelevant.filter((p) => SOURCE_CODE_EXT.test(p));
+  const otherFiles = allRelevant.filter((p) => !SOURCE_CODE_EXT.test(p));
+  const candidatePaths = [...sourceFiles, ...otherFiles].slice(0, MAX_FILES);
 
   const fetched = await Promise.all(
     candidatePaths.map(async (filePath) => {

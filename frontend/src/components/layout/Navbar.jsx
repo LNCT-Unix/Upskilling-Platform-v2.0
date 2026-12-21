@@ -8,7 +8,6 @@ const NAV_ITEMS = [
   { label: "Take IRT Test", path: "/assessment" },
   { label: "View Skill Graph", path: "/skills" },
   { label: "Roadmap", path: "/roadmap" },
-  { label: "GitHub Connect", path: "/github-connect" },
 ];
 
 export default function Navbar() {

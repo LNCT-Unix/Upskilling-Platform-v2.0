@@ -434,15 +434,15 @@ export default function Roadmap() {
         [navigate]
     );
 
-    // Open the coding workspace for the selected roadmap step.
+    // Open the coding verification test for the selected roadmap step.
     const openCodingTest = useCallback(
         (step) => {
             const id = getStepId(step);
             const title = getStepTitle(step);
             const topics = getStepTopics(step);
             const skillIdentifier =
-                step.skillId ||
                 step.skillSlug ||
+                step.skillId ||
                 step.slug ||
                 (title || "")
                     .toLowerCase()
@@ -450,15 +450,51 @@ export default function Roadmap() {
                     .replace(/[^a-z0-9]+/g, "-")
                     .replace(/^-|-$/g, "");
 
-            navigate(`/coding-workspace/${encodeURIComponent(skillIdentifier)}`, {
+            navigate(`/coding-verify/${encodeURIComponent(skillIdentifier)}`, {
                 state: {
                     stepId: id,
                     stepTitle: title,
+                    track,
+                    skillId: step.skillId || "",
+                    skillSlug: step.skillSlug || "",
                     topics: topics.map((topic) => getTopicName(topic)),
                 },
             });
         },
-        [navigate]
+        [navigate, track]
+    );
+
+    // Open the coding questions workspace (frontend verification) for the selected roadmap step.
+    const openCodingWorkspace = useCallback(
+        (step) => {
+            const id = getStepId(step);
+            const title = getStepTitle(step);
+            const topics = getStepTopics(step);
+            const skillIdentifier =
+                step.skillSlug ||
+                step.skillId ||
+                step.slug ||
+                (title || "")
+                    .toLowerCase()
+                    .replace(/\band\b/g, "")
+                    .replace(/[^a-z0-9]+/g, "-")
+                    .replace(/^-|-$/g, "");
+
+            navigate(
+                `/coding-workspace/${encodeURIComponent(skillIdentifier)}?track=${encodeURIComponent(track)}`,
+                {
+                    state: {
+                        stepId: id,
+                        stepTitle: title,
+                        track,
+                        skillId: step.skillId || "",
+                        skillSlug: step.skillSlug || "",
+                        topics: topics.map((topic) => getTopicName(topic)),
+                    },
+                }
+            );
+        },
+        [navigate, track]
     );
 
     const selectedCategory = categories.find((item) => item.id === openCategory);
@@ -906,10 +942,18 @@ export default function Roadmap() {
 
                                                     <button
                                                         type="button"
+                                                        onClick={() => openCodingWorkspace(step)}
+                                                        className="rounded-full bg-emerald-600 px-6 py-3 text-sm font-semibold text-white hover:bg-emerald-700 transition-all cursor-pointer"
+                                                    >
+                                                        Coding Questions →
+                                                    </button>
+
+                                                    <button
+                                                        type="button"
                                                         onClick={() => openCodingTest(step)}
                                                         className="rounded-full bg-slate-800 px-6 py-3 text-sm font-semibold text-white hover:bg-slate-900 transition-all cursor-pointer"
                                                     >
-                                                        Take Test →
+                                                        {isMilestonePassed(step) ? "Verify Code →" : "Take Test →"}
                                                     </button>
                                                 </div>
                                             )}

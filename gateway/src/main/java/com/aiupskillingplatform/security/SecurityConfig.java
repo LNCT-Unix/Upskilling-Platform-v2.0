@@ -185,8 +185,13 @@ public class SecurityConfig {
                                                 .requestMatchers(
                                                                 "/api/admin/**")
                                                 .hasRole("ADMIN")
+                                                .requestMatchers(
+                                                                "/api/mentor/**")
+                                                .hasAnyRole("MENTOR", "ADMIN")
 
                                                 .anyRequest().authenticated())
+
+             
 
                                 .oauth2Login(oauth2 -> oauth2
 

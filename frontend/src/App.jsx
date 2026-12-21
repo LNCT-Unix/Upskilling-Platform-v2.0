@@ -18,10 +18,10 @@ const SkillGraph = lazy(() => import('./components/skillgraph/SkillGraph'));
 const Profile = lazy(() => import('./components/profile/profile'));
 const Roadmap = lazy(() => import('./components/roadmap/roadmap'));
 const MilestoneAssessment = lazy(() => import('./components/assessment/MilestoneAssessment'));
-const GitHubConnect = lazy(() => import('./components/github/GitHubConnect'));
 
 // Coding workspace
 const CodingWorkspace = lazy(() => import('./components/coding/CodingWorkspace'));
+const CodeVerification = lazy(() => import('./components/coding/CodeVerification'));
 
 // Loading fallback component
 function PageLoader() {
@@ -54,13 +54,20 @@ function App() {
             element={<CodingWorkspace />}
           />
 
+          {/* GitHub code verification test */}
+          <Route
+            path="/coding-verify/:skillSlug"
+            element={<CodeVerification />}
+          />
+
           {/* Application pages sharing persistent Navbar */}
           <Route element={<AppLayout />}>
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/assessment" element={<Assessment />} />
             <Route path="/skills" element={<SkillGraph />} />
             <Route path="/profile" element={<Profile />} />
-            <Route path="/github-connect" element={<GitHubConnect />} />
+            {/* Temporary local preview route for GitHub Repository UI without login or GitHub auth */}
+            <Route path="/github/repo-preview" element={<Profile repoPreview />} />
             <Route path="/roadmap" element={<Roadmap />} />
             <Route path="/MilestoneAssessment" element={<MilestoneAssessment />} />
             <Route path="/milestone-assessment/:skillId" element={<MilestoneAssessment />} />

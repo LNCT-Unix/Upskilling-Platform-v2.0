@@ -35,14 +35,22 @@ function Login() {
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
-        setError(
-          data.message || "Invalid credentials. Please try again."
-        );
+        const fallbackError =
+          res.status >= 500
+            ? "Authentication server error. Please check that the backend is running."
+            : "Invalid credentials. Please try again.";
+        setError(data.message || fallbackError);
+        return;
+      }
+
+      const user = data.user ?? data;
+      if (!user || (!user.id && !user.email)) {
+        setError("Unexpected response from authentication server. Please try again.");
         return;
       }
 
       // Store user information (JWT is in HttpOnly cookie)
-      setAuthSession(null, data.user ?? data);
+      setAuthSession(null, user);
 
       setSuccess(true);
       navigate("/dashboard");
