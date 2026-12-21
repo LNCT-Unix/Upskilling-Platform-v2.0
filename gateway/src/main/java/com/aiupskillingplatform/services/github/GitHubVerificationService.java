@@ -1,6 +1,9 @@
 package com.aiupskillingplatform.services.github;
 
+import com.aiupskillingplatform.dto.github.GitHubQuestionsGeneratedEvent;
+import com.aiupskillingplatform.dto.github.GitHubSubmissionRequestEvent;
 import com.aiupskillingplatform.dto.github.GitHubVerificationCompletedEvent;
+import com.aiupskillingplatform.dto.github.GitHubVerificationRequestEvent;
 import com.aiupskillingplatform.dto.github.GitHubVerificationStatusResponse;
 import com.aiupskillingplatform.dto.github.StartGitHubVerificationRequest;
 import com.aiupskillingplatform.dto.github.SubmitGitHubVerificationRequest;
@@ -14,12 +17,9 @@ import com.aiupskillingplatform.repositories.SkillRepository;
 import com.aiupskillingplatform.repositories.TrackRepository;
 import com.aiupskillingplatform.repositories.UserRepository;
 import com.aiupskillingplatform.repositories.UserSkillMasteryRepository;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -33,40 +33,18 @@ import java.util.UUID;
 
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class GitHubVerificationService {
 
-    private final GitHubVerificationClient verificationClient;
+    private final GitHubVerificationKafkaProducer kafkaProducer;
     private final GitHubVerificationStatusStore statusStore;
     private final GitHubRepositoryRepository gitHubRepositoryRepository;
     private final TrackRepository trackRepository;
     private final SkillRepository skillRepository;
     private final UserRepository userRepository;
     private final UserSkillMasteryRepository masteryRepository;
-    private final ObjectMapper objectMapper;
 
-    public GitHubVerificationService(
-            GitHubVerificationClient verificationClient,
-            GitHubVerificationStatusStore statusStore,
-            GitHubRepositoryRepository gitHubRepositoryRepository,
-            TrackRepository trackRepository,
-            SkillRepository skillRepository,
-            UserRepository userRepository,
-            UserSkillMasteryRepository masteryRepository,
-            ObjectProvider<ObjectMapper> objectMapperProvider
-    ) {
-        this.verificationClient = verificationClient;
-        this.statusStore = statusStore;
-        this.gitHubRepositoryRepository = gitHubRepositoryRepository;
-        this.trackRepository = trackRepository;
-        this.skillRepository = skillRepository;
-        this.userRepository = userRepository;
-        this.masteryRepository = masteryRepository;
-        this.objectMapper = objectMapperProvider.getIfAvailable(
-                () -> new ObjectMapper().findAndRegisterModules()
-        );
-    }
-
-    public ResponseEntity<String> startVerification(
+    public GitHubVerificationStatusResponse startVerification(
             StartGitHubVerificationRequest request,
             Authentication authentication
     ) {
@@ -80,17 +58,35 @@ public class GitHubVerificationService {
         String topicOrMilestone = hasText(request.getTopicOrMilestone())
                 ? request.getTopicOrMilestone().trim()
                 : (skill != null ? skill.getName() : null);
+        String requestId = hasText(request.getRequestId())
+                ? request.getRequestId().trim()
+                : UUID.randomUUID().toString();
 
-        ResponseEntity<String> upstream = verificationClient.startVerification(
+        String skillId = skill != null ? skill.getId().toString() : trimOrNull(request.getSkillId());
+        String skillSlug = skill != null ? skill.getSlug() : trimOrNull(request.getSkillSlug());
+
+        GitHubVerificationRequestEvent event = new GitHubVerificationRequestEvent(
+                requestId,
                 user.getId().toString(),
                 repoUrl,
-                topicOrMilestone
+                trimOrNull(request.getBranch()),
+                trimOrNull(request.getTargetPath()),
+                topicOrMilestone,
+                skillId,
+                skillSlug
         );
-        trackStartResponse(upstream, user.getId(), topicOrMilestone, skill);
-        return upstream;
+
+        GitHubVerificationStatusResponse queued = statusStore.markRequestQueued(
+                requestId,
+                user.getId().toString(),
+                topicOrMilestone,
+                skillSlug
+        );
+        kafkaProducer.sendVerificationRequest(event);
+        return queued;
     }
 
-    public ResponseEntity<String> submitAnswers(
+    public GitHubVerificationStatusResponse submitAnswers(
             String sessionId,
             SubmitGitHubVerificationRequest request,
             Authentication authentication
@@ -104,13 +100,28 @@ public class GitHubVerificationService {
         }
 
         String trimmedSessionId = sessionId.trim();
-        ResponseEntity<String> upstream = verificationClient.submitAnswers(
+        String submissionId = hasText(request.getSubmissionId())
+                ? request.getSubmissionId().trim()
+                : UUID.randomUUID().toString();
+
+        GitHubSubmissionRequestEvent event = new GitHubSubmissionRequestEvent(
+                submissionId,
                 trimmedSessionId,
                 user.getId().toString(),
                 request.getUserAnswers()
         );
-        trackSubmitResponse(upstream, trimmedSessionId, user.getId());
-        return upstream;
+
+        GitHubVerificationStatusResponse submitted = statusStore.markSubmissionQueued(
+                trimmedSessionId,
+                user.getId().toString()
+        );
+        kafkaProducer.sendSubmissionRequest(event);
+        return submitted;
+    }
+
+    public GitHubVerificationStatusResponse getRequestStatus(String requestId, Authentication authentication) {
+        User user = getAuthenticatedUser(authentication);
+        return statusStore.getStatusByRequestId(requestId, user.getId());
     }
 
     public GitHubVerificationStatusResponse getSessionStatus(String sessionId, Authentication authentication) {
@@ -124,6 +135,24 @@ public class GitHubVerificationService {
     }
 
     /**
+     * Handles a {@code github.verification.questions.generated} Kafka event
+     * and stores the generated sessionId and questions for status polling.
+     */
+    public void handleQuestionsGeneratedEvent(GitHubQuestionsGeneratedEvent event) {
+        if (event == null || (!hasText(event.requestId()) && !hasText(event.sessionId()))) {
+            log.warn("Ignoring invalid github.verification.questions.generated event: {}", event);
+            return;
+        }
+
+        String registeredSkillSlug = statusStore.getRegisteredSkillSlug(event.requestId(), event.sessionId());
+        String resolvedSkillSlug = hasText(event.skillSlug()) ? event.skillSlug() : registeredSkillSlug;
+        statusStore.markQuestionsGenerated(event, resolvedSkillSlug);
+
+        log.info("Received github.verification.questions.generated: requestId={}, sessionId={}, userId={}, status={}",
+                event.requestId(), event.sessionId(), event.userId(), event.status());
+    }
+
+    /**
      * Idempotently processes a {@code github.verification.completed} Kafka event.
      * When {@code status == "PASSED"} and a matching active skill is resolved,
      * updates {@code user_skill_mastery} in PostgreSQL.
@@ -131,7 +160,7 @@ public class GitHubVerificationService {
     @Transactional
     public void handleCompletedEvent(GitHubVerificationCompletedEvent event) {
         GitHubVerificationCompletedEvent.Payload payload = event != null ? event.resolvePayload() : null;
-        if (payload == null || !hasText(payload.sessionId())) {
+        if (payload == null || (!hasText(payload.sessionId()) && !hasText(event.requestId()))) {
             log.warn("Ignoring invalid github.verification.completed event: {}", event);
             return;
         }
@@ -146,7 +175,7 @@ public class GitHubVerificationService {
                 event.eventId(), payload.sessionId(), payload.userId(),
                 payload.repositoryFullName(), payload.status());
 
-        String registeredSkillSlug = statusStore.getRegisteredSkillSlug(payload.sessionId());
+        String registeredSkillSlug = statusStore.getRegisteredSkillSlug(event.requestId(), payload.sessionId());
         String eventSkillSlug = hasText(payload.skillSlug()) ? payload.skillSlug() : registeredSkillSlug;
         Skill matchedSkill = resolveSkillForCompletedEvent(payload.skillId(), eventSkillSlug, payload.topicOrMilestone());
         String resolvedSkillSlug = matchedSkill != null ? matchedSkill.getSlug() : eventSkillSlug;
@@ -157,49 +186,6 @@ public class GitHubVerificationService {
         }
 
         statusStore.markFromKafkaEvent(event, resolvedSkillSlug, skillStatus);
-    }
-
-    private void trackStartResponse(
-            ResponseEntity<String> upstream,
-            UUID userId,
-            String topicOrMilestone,
-            Skill skill
-    ) {
-        JsonNode json = parseSuccessBody(upstream, "startVerification");
-        if (json == null) {
-            return;
-        }
-        String sessionId = json.path("sessionId").asText(null);
-        String status = json.path("status").asText("PENDING_QUIZ");
-        if (hasText(sessionId)) {
-            statusStore.registerStartedSession(
-                    sessionId,
-                    userId.toString(),
-                    status,
-                    topicOrMilestone,
-                    skill != null ? skill.getSlug() : null
-            );
-        }
-    }
-
-    private void trackSubmitResponse(ResponseEntity<String> upstream, String sessionId, UUID userId) {
-        JsonNode json = parseSuccessBody(upstream, "submitAnswers");
-        if (json == null) {
-            return;
-        }
-        statusStore.recordSubmitResult(sessionId, userId.toString(), json.path("status").asText(null));
-    }
-
-    private JsonNode parseSuccessBody(ResponseEntity<String> upstream, String operation) {
-        if (!upstream.getStatusCode().is2xxSuccessful() || upstream.getBody() == null) {
-            return null;
-        }
-        try {
-            return objectMapper.readTree(upstream.getBody());
-        } catch (Exception ex) {
-            log.warn("Could not parse {} upstream JSON for status tracking: {}", operation, ex.getMessage());
-            return null;
-        }
     }
 
     private String updateSkillMasteryOnPass(
@@ -327,5 +313,9 @@ public class GitHubVerificationService {
 
     private boolean hasText(String s) {
         return s != null && !s.isBlank();
+    }
+
+    private String trimOrNull(String s) {
+        return hasText(s) ? s.trim() : null;
     }
 }
