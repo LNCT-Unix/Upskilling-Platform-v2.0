@@ -14,6 +14,8 @@ import java.util.List;
 @AllArgsConstructor
 public class SubmitGitHubVerificationRequest {
 
+    private String submissionId;
+
     @NotEmpty(message = "userAnswers is required")
     private List<String> userAnswers;
 }

@@ -6,6 +6,7 @@ import com.aiupskillingplatform.dto.github.SubmitGitHubVerificationRequest;
 import com.aiupskillingplatform.services.github.GitHubVerificationService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -25,11 +26,12 @@ public class GitHubVerificationController {
             consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE
     )
-    public ResponseEntity<String> startVerification(
+    public ResponseEntity<GitHubVerificationStatusResponse> startVerification(
             @Valid @RequestBody StartGitHubVerificationRequest request,
             Authentication authentication
     ) {
-        return gitHubVerificationService.startVerification(request, authentication);
+        return ResponseEntity.status(HttpStatus.ACCEPTED)
+                .body(gitHubVerificationService.startVerification(request, authentication));
     }
 
     @PostMapping(
@@ -37,12 +39,21 @@ public class GitHubVerificationController {
             consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE
     )
-    public ResponseEntity<String> submitAnswers(
+    public ResponseEntity<GitHubVerificationStatusResponse> submitAnswers(
             @PathVariable String sessionId,
             @Valid @RequestBody SubmitGitHubVerificationRequest request,
             Authentication authentication
     ) {
-        return gitHubVerificationService.submitAnswers(sessionId, request, authentication);
+        return ResponseEntity.status(HttpStatus.ACCEPTED)
+                .body(gitHubVerificationService.submitAnswers(sessionId, request, authentication));
+    }
+
+    @GetMapping(value = "/requests/{requestId}/status", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<GitHubVerificationStatusResponse> getRequestStatus(
+            @PathVariable String requestId,
+            Authentication authentication
+    ) {
+        return ResponseEntity.ok(gitHubVerificationService.getRequestStatus(requestId, authentication));
     }
 
     @GetMapping(value = "/sessions/{sessionId}/status", produces = MediaType.APPLICATION_JSON_VALUE)

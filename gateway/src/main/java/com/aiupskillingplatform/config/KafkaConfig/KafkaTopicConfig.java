@@ -11,6 +11,9 @@ public class KafkaTopicConfig {
     public static final String TOPIC_ROADMAP_REVISION_REQUESTED = "roadmap.revision.requested";
     public static final String TOPIC_ROADMAP_REVISION_COMPLETED = "roadmap.revision.completed";
     public static final String TOPIC_ROADMAP_REVISION_DLT = "roadmap.revision.requested.dlt";
+    public static final String TOPIC_GITHUB_VERIFICATION_REQUESTED = "github.verification.requested";
+    public static final String TOPIC_GITHUB_VERIFICATION_QUESTIONS_GENERATED = "github.verification.questions.generated";
+    public static final String TOPIC_GITHUB_VERIFICATION_SUBMISSION_REQUESTED = "github.verification.submission.requested";
     public static final String TOPIC_GITHUB_VERIFICATION_COMPLETED = "github.verification.completed";
 
     @Bean
@@ -32,6 +35,30 @@ public class KafkaTopicConfig {
     @Bean
     public NewTopic roadmapRevisionDltTopic() {
         return TopicBuilder.name(TOPIC_ROADMAP_REVISION_DLT)
+                .partitions(3)
+                .replicas(1)
+                .build();
+    }
+
+    @Bean
+    public NewTopic githubVerificationRequestedTopic() {
+        return TopicBuilder.name(TOPIC_GITHUB_VERIFICATION_REQUESTED)
+                .partitions(3)
+                .replicas(1)
+                .build();
+    }
+
+    @Bean
+    public NewTopic githubVerificationQuestionsGeneratedTopic() {
+        return TopicBuilder.name(TOPIC_GITHUB_VERIFICATION_QUESTIONS_GENERATED)
+                .partitions(3)
+                .replicas(1)
+                .build();
+    }
+
+    @Bean
+    public NewTopic githubVerificationSubmissionRequestedTopic() {
+        return TopicBuilder.name(TOPIC_GITHUB_VERIFICATION_SUBMISSION_REQUESTED)
                 .partitions(3)
                 .replicas(1)
                 .build();

@@ -8,7 +8,6 @@ import com.aiupskillingplatform.entities.SkillRoadmap;
 import com.aiupskillingplatform.repositories.RoadmapNodeRepository;
 import com.aiupskillingplatform.repositories.SkillRepository;
 import com.aiupskillingplatform.repositories.SkillRoadmapRepository;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;

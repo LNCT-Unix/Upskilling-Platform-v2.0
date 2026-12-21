@@ -99,6 +99,7 @@ flowchart TB
 Upskilling-Platform-v2.0/
 ├── Readme.md
 ├── docker-compose.yml                    # Redis 7 (:6379), Apache Kafka 3.9.0 (:9092), Kafka UI (:8085)
+├── run.ps1                               # Starts Docker (Redis/Kafka), services, Gateway, and Cloudflare tunnel
 ├── Documentation/
 │   ├── SystemDesign.md                   # Updated Sprint 3 System Design & architecture diagrams
 │   ├── FeatureArchitectureGuide.md
@@ -511,6 +512,16 @@ npm install
 npm run dev
 ```
 Open `http://localhost:5173`.
+
+### 5. All-in-One Backend + Tunnel Launcher (`run.ps1`, Windows)
+
+Once `.env` files are configured for `gateway/`, `services/revision-roadmap-service/`, and `services/github-verification-service/`, run the PowerShell launcher from the repository root:
+
+```powershell
+.\run.ps1
+```
+
+This starts Docker Compose (Redis + Kafka + Kafka UI), both Node.js microservices, the Spring Boot Gateway (`:8080`), and a `cloudflared` Quick Tunnel to the Gateway, printing the final public `https://*.trycloudflare.com` URL (also saved to `.logs/gateway-tunnel-url.txt`). Optional flags: `-Test` (verifies `/api/health` over the tunnel and exits) and `-StopDockerOnExit`.
 
 ---
 

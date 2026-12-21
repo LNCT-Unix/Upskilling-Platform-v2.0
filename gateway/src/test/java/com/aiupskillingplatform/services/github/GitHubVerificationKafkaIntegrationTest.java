@@ -17,22 +17,31 @@ import com.aiupskillingplatform.repositories.SkillRepository;
 import com.aiupskillingplatform.repositories.TrackRepository;
 import com.aiupskillingplatform.repositories.UserRepository;
 import com.aiupskillingplatform.repositories.UserSkillMasteryRepository;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.kafka.clients.consumer.Consumer;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.producer.Producer;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.kafka.autoconfigure.KafkaAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
+import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
+import org.springframework.kafka.listener.MessageListenerContainer;
 import org.springframework.kafka.test.EmbeddedKafkaBroker;
 import org.springframework.kafka.test.context.EmbeddedKafka;
+import org.springframework.kafka.test.utils.ContainerTestUtils;
 import org.springframework.kafka.test.utils.KafkaTestUtils;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -40,6 +49,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -58,6 +68,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 KafkaAutoConfiguration.class,
                 KafkaTopicConfig.class,
                 GitHubVerificationKafkaConfig.class,
+                GitHubVerificationKafkaProducer.class,
                 GitHubVerificationKafkaConsumer.class,
                 GitHubVerificationStatusStore.class,
                 GitHubVerificationService.class,
@@ -70,8 +81,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         }
 )
 @EmbeddedKafka(
-        partitions = 1,
+        partitions = 3,
         topics = {
+                KafkaTopicConfig.TOPIC_GITHUB_VERIFICATION_REQUESTED,
+                KafkaTopicConfig.TOPIC_GITHUB_VERIFICATION_QUESTIONS_GENERATED,
+                KafkaTopicConfig.TOPIC_GITHUB_VERIFICATION_SUBMISSION_REQUESTED,
                 KafkaTopicConfig.TOPIC_GITHUB_VERIFICATION_COMPLETED
         }
 )
@@ -86,8 +100,8 @@ class GitHubVerificationKafkaIntegrationTest {
     @Autowired
     private GitHubVerificationStatusStore statusStore;
 
-    @MockitoBean
-    private GitHubVerificationClient verificationClient;
+    @Autowired
+    private KafkaListenerEndpointRegistry kafkaListenerEndpointRegistry;
 
     @MockitoBean
     private GitHubRepositoryRepository gitHubRepositoryRepository;
@@ -106,10 +120,22 @@ class GitHubVerificationKafkaIntegrationTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
 
+    private Consumer<String, String> rawConsumer;
     private Producer<String, String> rawProducer;
+
+    @BeforeEach
+    void waitForKafkaListeners() {
+        for (MessageListenerContainer container : kafkaListenerEndpointRegistry.getListenerContainers()) {
+            ContainerTestUtils.waitForAssignment(container, embeddedKafkaBroker.getPartitionsPerTopic());
+        }
+    }
 
     @AfterEach
     void tearDown() {
+        if (rawConsumer != null) {
+            rawConsumer.close();
+            rawConsumer = null;
+        }
         if (rawProducer != null) {
             rawProducer.close();
             rawProducer = null;
@@ -117,10 +143,12 @@ class GitHubVerificationKafkaIntegrationTest {
     }
 
     @Test
-    void startSubmitAndConsumeKafkaCompletionEvent_UpdatesSkillMasteryIdempotently() throws Exception {
+    void startSubmitAndConsumeKafkaEvents_ProducesFlatJsonAndUpdatesSkillMasteryIdempotently() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID trackId = UUID.randomUUID();
         UUID skillId = UUID.randomUUID();
+        String requestId = "req-" + UUID.randomUUID();
+        String submissionId = "sub-" + UUID.randomUUID();
         String sessionId = "67a1b2c3d4e5f67890123456";
         String eventId = "evt-" + UUID.randomUUID();
 
@@ -153,30 +181,36 @@ class GitHubVerificationKafkaIntegrationTest {
         when(masteryRepository.findByUserIdAndSkillId(userId, skillId)).thenReturn(Optional.empty());
         when(masteryRepository.save(any(UserSkillMastery.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        String startUpstreamJson = objectMapper.writeValueAsString(Map.of(
-                "success", true,
-                "sessionId", sessionId,
-                "status", "PENDING_QUIZ",
-                "questions", List.of(Map.of("id", "q1", "question", "Q1?", "type", "mcq"))
-        ));
-        when(verificationClient.startVerification(userId.toString(), "https://github.com/developit/mitt", "Spring Boot REST"))
-                .thenReturn(ResponseEntity.status(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body(startUpstreamJson));
+        // Raw consumer simulating Node.js github-verification-service
+        Map<String, Object> consumerProps = KafkaTestUtils.consumerProps(
+                embeddedKafkaBroker,
+                "node-github-verify-sim-" + UUID.randomUUID(),
+                true
+        );
+        consumerProps.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        rawConsumer = new DefaultKafkaConsumerFactory<>(
+                consumerProps,
+                new StringDeserializer(),
+                new StringDeserializer()
+        ).createConsumer();
+        embeddedKafkaBroker.consumeFromEmbeddedTopics(
+                rawConsumer,
+                KafkaTopicConfig.TOPIC_GITHUB_VERIFICATION_REQUESTED,
+                KafkaTopicConfig.TOPIC_GITHUB_VERIFICATION_SUBMISSION_REQUESTED
+        );
 
-        String submitUpstreamJson = objectMapper.writeValueAsString(Map.of(
-                "success", true,
-                "sessionId", sessionId,
-                "status", "PASSED",
-                "evaluation", Map.of("passed", true, "score", 85, "feedback", List.of("Good"))
-        ));
-        when(verificationClient.submitAnswers(eq(sessionId), eq(userId.toString()), anyList()))
-                .thenReturn(ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(submitUpstreamJson));
+        rawProducer = new DefaultKafkaProducerFactory<>(
+                KafkaTestUtils.producerProps(embeddedKafkaBroker),
+                new StringSerializer(),
+                new StringSerializer()
+        ).createProducer();
 
         MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new GitHubExceptionHandler())
                 .build();
         Authentication auth = new UsernamePasswordAuthenticationToken("learner@example.com", null, List.of());
 
-        // 1. Start verification using linked track repo + skillSlug
+        // 1. Start verification -> queues event to github.verification.requested
         mockMvc.perform(post("/api/github/verify/start")
                         .principal(auth)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -184,31 +218,107 @@ class GitHubVerificationKafkaIntegrationTest {
                                 StartGitHubVerificationRequest.builder()
                                         .track("backend-development")
                                         .skillSlug("spring-boot-rest")
+                                        .branch("main")
+                                        .targetPath("src")
+                                        .requestId(requestId)
                                         .build()
                         )))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.sessionId").value(sessionId))
-                .andExpect(jsonPath("$.status").value("PENDING_QUIZ"));
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.status").value("QUEUED"))
+                .andExpect(jsonPath("$.requestId").value(requestId));
 
-        // 2. Submit answers
+        ConsumerRecord<String, String> startRecord = awaitRecordByKey(
+                rawConsumer,
+                KafkaTopicConfig.TOPIC_GITHUB_VERIFICATION_REQUESTED,
+                userId.toString()
+        );
+        assertNull(startRecord.headers().lastHeader("__TypeId__"),
+                "Spring Java type headers must be disabled for Node.js consumers");
+        JsonNode startPayload = objectMapper.readTree(startRecord.value());
+        assertEquals(requestId, startPayload.get("requestId").asText());
+        assertEquals(userId.toString(), startPayload.get("userId").asText());
+        assertEquals("https://github.com/developit/mitt", startPayload.get("repoUrl").asText());
+        assertEquals("main", startPayload.get("branch").asText());
+        assertEquals("src", startPayload.get("targetPath").asText());
+        assertEquals("Spring Boot REST", startPayload.get("topicOrMilestone").asText());
+        assertEquals(skillId.toString(), startPayload.get("skillId").asText());
+        assertEquals("spring-boot-rest", startPayload.get("skillSlug").asText());
+
+        // 2. Simulate Node.js emitting github.verification.questions.generated
+        String questionsJson = objectMapper.writeValueAsString(Map.ofEntries(
+                Map.entry("requestId", requestId),
+                Map.entry("sessionId", sessionId),
+                Map.entry("userId", userId.toString()),
+                Map.entry("skillId", skillId.toString()),
+                Map.entry("skillSlug", "spring-boot-rest"),
+                Map.entry("repositoryFullName", "developit/mitt"),
+                Map.entry("branch", "main"),
+                Map.entry("commitSha", "abc1234"),
+                Map.entry("targetPath", "src"),
+                Map.entry("topicOrMilestone", "Spring Boot REST"),
+                Map.entry("status", "PENDING_QUIZ"),
+                Map.entry("attemptsUsed", 0),
+                Map.entry("maxAttempts", 3),
+                Map.entry("attemptsRemaining", 3),
+                Map.entry("questions", List.of(Map.of(
+                        "id", "q1",
+                        "question", "What does emit do?",
+                        "type", "mcq",
+                        "options", List.of("A", "B", "C", "D"),
+                        "referencedFile", "src/index.ts"
+                )))
+        ));
+        rawProducer.send(new ProducerRecord<>(
+                KafkaTopicConfig.TOPIC_GITHUB_VERIFICATION_QUESTIONS_GENERATED,
+                userId.toString(),
+                questionsJson
+        )).get();
+
+        long deadline = System.currentTimeMillis() + 10_000;
+        GitHubVerificationStatusResponse byRequest = statusStore.getStatusByRequestId(requestId, userId);
+        while (!byRequest.kafkaSynced() && System.currentTimeMillis() < deadline) {
+            Thread.sleep(100);
+            byRequest = statusStore.getStatusByRequestId(requestId, userId);
+        }
+        assertTrue(byRequest.kafkaSynced());
+        assertEquals(sessionId, byRequest.sessionId());
+        assertEquals("PENDING_QUIZ", byRequest.status());
+        assertEquals(1, byRequest.questions().size());
+
+        mockMvc.perform(get("/api/github/verify/requests/{requestId}/status", requestId).principal(auth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sessionId").value(sessionId))
+                .andExpect(jsonPath("$.status").value("PENDING_QUIZ"))
+                .andExpect(jsonPath("$.questions[0].id").value("q1"));
+
+        // 3. Submit answers -> queues event to github.verification.submission.requested
         mockMvc.perform(post("/api/github/verify/{sessionId}/submit", sessionId)
                         .principal(auth)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
                                 SubmitGitHubVerificationRequest.builder()
+                                        .submissionId(submissionId)
                                         .userAnswers(List.of("A", "B", "C"))
                                         .build()
                         )))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("PASSED"));
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.status").value("SUBMITTED"))
+                .andExpect(jsonPath("$.sessionId").value(sessionId));
 
-        // 3. Simulate Node.js github-verification-service publishing Kafka envelope (including a duplicate event)
-        rawProducer = new DefaultKafkaProducerFactory<>(
-                KafkaTestUtils.producerProps(embeddedKafkaBroker),
-                new StringSerializer(),
-                new StringSerializer()
-        ).createProducer();
+        ConsumerRecord<String, String> submitRecord = awaitRecordByKey(
+                rawConsumer,
+                KafkaTopicConfig.TOPIC_GITHUB_VERIFICATION_SUBMISSION_REQUESTED,
+                userId.toString()
+        );
+        assertNull(submitRecord.headers().lastHeader("__TypeId__"));
+        JsonNode submitPayload = objectMapper.readTree(submitRecord.value());
+        assertEquals(submissionId, submitPayload.get("submissionId").asText());
+        assertEquals(sessionId, submitPayload.get("sessionId").asText());
+        assertEquals(userId.toString(), submitPayload.get("userId").asText());
+        assertEquals(3, submitPayload.get("userAnswers").size());
 
+        // 4. Simulate Node.js publishing Kafka completion envelope (including duplicate event)
         String envelopeJson = objectMapper.writeValueAsString(Map.of(
                 "eventId", eventId,
                 "eventType", "github.verification.completed",
@@ -234,8 +344,7 @@ class GitHubVerificationKafkaIntegrationTest {
         rawProducer.send(new ProducerRecord<>(KafkaTopicConfig.TOPIC_GITHUB_VERIFICATION_COMPLETED, userId.toString(), envelopeJson)).get();
         rawProducer.send(new ProducerRecord<>(KafkaTopicConfig.TOPIC_GITHUB_VERIFICATION_COMPLETED, userId.toString(), envelopeJson)).get();
 
-        // Wait for @KafkaListener to sync the session
-        long deadline = System.currentTimeMillis() + 10_000;
+        deadline = System.currentTimeMillis() + 10_000;
         GitHubVerificationStatusResponse current = statusStore.getStatus(sessionId, userId);
         while (!current.kafkaSynced() && System.currentTimeMillis() < deadline) {
             Thread.sleep(100);
@@ -250,7 +359,7 @@ class GitHubVerificationKafkaIntegrationTest {
         assertEquals(85.0, masteryCaptor.getValue().getMasteryScore());
         assertEquals(1, masteryCaptor.getValue().getEvidenceCount());
 
-        // 4. Verify status & list endpoints
+        // 5. Verify status & list endpoints
         mockMvc.perform(get("/api/github/verify/sessions/{sessionId}/status", sessionId).principal(auth))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.sessionId").value(sessionId))
@@ -328,5 +437,23 @@ class GitHubVerificationKafkaIntegrationTest {
         assertEquals("java-streams", current.skillSlug());
         assertEquals("MASTERED", current.skillStatus());
         verify(masteryRepository, times(1)).save(any(UserSkillMastery.class));
+    }
+
+    private ConsumerRecord<String, String> awaitRecordByKey(
+            Consumer<String, String> consumer,
+            String topic,
+            String expectedKey
+    ) {
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (System.currentTimeMillis() < deadline) {
+            ConsumerRecords<String, String> records = KafkaTestUtils.getRecords(consumer, Duration.ofMillis(500));
+            for (ConsumerRecord<String, String> record : records.records(topic)) {
+                if (expectedKey.equals(record.key())) {
+                    return record;
+                }
+            }
+        }
+        fail("Timed out waiting for Kafka record with key " + expectedKey + " on topic " + topic);
+        return null;
     }
 }
