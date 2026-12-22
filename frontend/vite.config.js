@@ -10,7 +10,7 @@ export default defineConfig({
     host: '0.0.0.0',
     proxy: {
       '/api': {
-        target: ' https://bali-template-observations-transmission.trycloudflare.com ',
+        target: 'http://localhost:8080',
         changeOrigin: true,
         secure: true,
         cookieDomainRewrite: 'localhost',

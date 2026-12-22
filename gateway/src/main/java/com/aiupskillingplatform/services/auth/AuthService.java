@@ -44,6 +44,14 @@ public class AuthService {
     }
 
     public UserResponse register(RegisterRequest request) {
+        return registerWithRole(request, Role.USER);
+    }
+
+    public UserResponse registerMentor(RegisterRequest request) {
+        return registerWithRole(request, Role.MENTOR);
+    }
+
+    private UserResponse registerWithRole(RegisterRequest request, Role role) {
 
         String email = request.email().trim().toLowerCase(Locale.ROOT);
 
@@ -59,7 +67,7 @@ public class AuthService {
         user.setEmail(email);
         user.setPasswordHash(passwordEncoder.encode(request.password()));
         user.setFullName(request.fullName().trim());
-        user.setRole(Role.USER);
+        user.setRole(role);
         user.setStatus(UserStatus.ACTIVE);
 
         User savedUser;
@@ -84,6 +92,19 @@ public class AuthService {
     }
 
     public AuthResponse login(LoginRequest request, String userAgent, String ipAddress) {
+        return loginWithExpectedRole(request, userAgent, ipAddress, Role.USER);
+    }
+
+    public AuthResponse loginMentor(LoginRequest request, String userAgent, String ipAddress) {
+        return loginWithExpectedRole(request, userAgent, ipAddress, Role.MENTOR);
+    }
+
+    private AuthResponse loginWithExpectedRole(
+            LoginRequest request,
+            String userAgent,
+            String ipAddress,
+            Role expectedRole
+    ) {
 
         String email = request.email().trim().toLowerCase(Locale.ROOT);
 
@@ -97,6 +118,15 @@ public class AuthService {
             throw new ResponseStatusException(
                     HttpStatus.UNAUTHORIZED,
                     "Invalid email or password"
+            );
+        }
+
+        if (user.getRole() != expectedRole) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    expectedRole == Role.MENTOR
+                            ? "Mentor account required for this login endpoint"
+                            : "Please use the mentor login endpoint"
             );
         }
 

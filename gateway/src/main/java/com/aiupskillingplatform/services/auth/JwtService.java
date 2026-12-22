@@ -22,6 +22,7 @@ public class JwtService {
 
     public static final String CLAIM_SESSION_ID = "sid";
     public static final String CLAIM_USER_ID = "uid";
+    public static final String CLAIM_ROLE = "role";
 
     private final SecretKey secretKey;
     private final long expirationMs;
@@ -48,6 +49,7 @@ public class JwtService {
                 .subject(user.getEmail())
                 .claim(CLAIM_SESSION_ID, sessionId.toString())
                 .claim(CLAIM_USER_ID, user.getId().toString())
+                .claim(CLAIM_ROLE, user.getRole().name())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plusMillis(expirationMs)))
                 .signWith(secretKey)

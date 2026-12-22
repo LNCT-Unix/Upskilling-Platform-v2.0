@@ -131,7 +131,9 @@ public class SecurityConfig {
                                                 .csrfTokenRequestHandler(csrfRequestHandler)
                                                 .ignoringRequestMatchers(
                                                                 "/api/auth/login",
-                                                                "/api/auth/register")
+                                                                "/api/auth/register",
+                                                                "/api/auth/mentor/login",
+                                                                "/api/auth/mentor/register")
                                                 .ignoringRequestMatchers(this::isPureBearerTokenRequest))
 
                                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
@@ -166,6 +168,8 @@ public class SecurityConfig {
                                                                 "/",
                                                                 "/api/auth/register",
                                                                 "/api/auth/login",
+                                                                "/api/auth/mentor/register",
+                                                                "/api/auth/mentor/login",
                                                                 "/api/auth/refresh",
                                                                 "/api/auth/logout",
                                                                 "/api/auth/csrf",
@@ -183,11 +187,8 @@ public class SecurityConfig {
                                                 .permitAll()
 
                                                 .requestMatchers(
-                                                                "/api/admin/**")
-                                                .hasRole("ADMIN")
-                                                .requestMatchers(
                                                                 "/api/mentor/**")
-                                                .hasAnyRole("MENTOR", "ADMIN")
+                                                .hasRole("MENTOR")
 
                                                 .anyRequest().authenticated())
 

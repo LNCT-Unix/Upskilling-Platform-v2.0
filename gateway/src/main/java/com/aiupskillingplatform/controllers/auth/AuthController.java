@@ -107,6 +107,17 @@ public class AuthController {
                 .body(response);
     }
 
+    @PostMapping("/mentor/register")
+    public ResponseEntity<UserResponse> registerMentor(
+            @Valid @RequestBody RegisterRequest request
+    ) {
+        UserResponse response = authService.registerMentor(request);
+
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .body(response);
+    }
+
     @PostMapping("/login")
     public ResponseEntity<UserResponse> login(
             @Valid @RequestBody LoginRequest request,
@@ -117,7 +128,23 @@ public class AuthController {
                 extractUserAgent(httpRequest),
                 extractClientIp(httpRequest)
         );
+        return buildLoginResponse(response);
+    }
 
+    @PostMapping("/mentor/login")
+    public ResponseEntity<UserResponse> loginMentor(
+            @Valid @RequestBody LoginRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        AuthResponse response = authService.loginMentor(
+                request,
+                extractUserAgent(httpRequest),
+                extractClientIp(httpRequest)
+        );
+        return buildLoginResponse(response);
+    }
+
+    private ResponseEntity<UserResponse> buildLoginResponse(AuthResponse response) {
         ResponseCookie accessCookie = buildAccessCookie(
                 response.accessToken(),
                 jwtService.getExpirationSeconds()

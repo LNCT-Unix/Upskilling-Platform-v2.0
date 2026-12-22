@@ -35,6 +35,7 @@ import java.nio.charset.StandardCharsets;
 public class RateLimitWebConfig implements WebMvcConfigurer {
 
     private static final String LOGIN_PATH = "/api/auth/login";
+    private static final String MENTOR_LOGIN_PATH = "/api/auth/mentor/login";
     private static final int MAX_CACHED_LOGIN_BODY_BYTES = 16 * 1024;
 
     private final RateLimitProperties properties;
@@ -88,7 +89,9 @@ public class RateLimitWebConfig implements WebMvcConfigurer {
                     HttpServletResponse response,
                     FilterChain filterChain
             ) throws ServletException, IOException {
-                if (!"POST".equalsIgnoreCase(request.getMethod()) || !LOGIN_PATH.equals(request.getRequestURI())) {
+                String uri = request.getRequestURI();
+                if (!"POST".equalsIgnoreCase(request.getMethod())
+                        || (!LOGIN_PATH.equals(uri) && !MENTOR_LOGIN_PATH.equals(uri))) {
                     filterChain.doFilter(request, response);
                     return;
                 }
@@ -102,7 +105,7 @@ public class RateLimitWebConfig implements WebMvcConfigurer {
                 filterChain.doFilter(new CachedBodyHttpServletRequest(request, body), response);
             }
         });
-        registration.addUrlPatterns(LOGIN_PATH);
+        registration.addUrlPatterns(LOGIN_PATH, MENTOR_LOGIN_PATH);
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 1);
         return registration;
     }
