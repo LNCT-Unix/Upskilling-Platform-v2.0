@@ -1,24 +1,42 @@
-# octoByte — AI Upskilling Platform (v2.0)
+<p align="center">
+  <img src="frontend/src/assets/octobyte-logo.jpeg" alt="octoByte — AI Learning Platform" width="320" />
+</p>
 
-Map backend engineering skills as a prerequisite graph, test them with diagnostics and milestone quizzes, and verify real code from GitHub repositories.
-When a quiz fails, an async **AI** service generates a targeted revision plan over **Apache Kafka**.
+<h1 align="center">octoByte — AI Upskilling Platform (v2.0)</h1>
 
-[Demo](#demo) · [What it does](#what-it-does) · [Install](#install) · [Setup](#setup) · [Use it](#use-it) · [Troubleshooting](#troubleshooting) · [Reference](#reference) · [Good to know](#good-to-know) · [More](#more)
+<p align="center">
+  Map backend engineering skills as a prerequisite graph, test them with diagnostics and milestone quizzes, and verify real code from GitHub repositories.<br />
+  When a quiz fails, an async <strong>AI</strong> service generates a targeted revision plan over <strong>Apache Kafka</strong>.
+</p>
 
-![Java 21](https://img.shields.io/badge/Java-21-007396)
-![Spring Boot 4.1.2](https://img.shields.io/badge/Spring%20Boot-4.1.2-6DB33F)
-![React 19](https://img.shields.io/badge/React-19-61DAFB)
-![Vite 6](https://img.shields.io/badge/Vite-6-646CFF)
-![Node.js](https://img.shields.io/badge/Node.js-24%20(Docker)-339933)
-![Redis 7](https://img.shields.io/badge/Redis-7-DC382D)
-![Apache Kafka 3.9.0](https://img.shields.io/badge/Kafka-3.9.0-231F20)
-![MongoDB 7](https://img.shields.io/badge/MongoDB-7-47A248)
+<p align="center">
+  <a href="#demo">Demo</a> ·
+  <a href="#what-it-does">What it does</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#setup">Setup</a> ·
+  <a href="#use-it">Use it</a> ·
+  <a href="#troubleshooting">Troubleshooting</a> ·
+  <a href="#reference">Reference</a> ·
+  <a href="#good-to-know">Good to know</a> ·
+  <a href="#more">More</a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Java-21-007396?style=flat-square" alt="Java 21" />
+  <img src="https://img.shields.io/badge/Spring%20Boot-4.1.2-6DB33F?style=flat-square" alt="Spring Boot 4.1.2" />
+  <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square" alt="React 19" />
+  <img src="https://img.shields.io/badge/Vite-6-646CFF?style=flat-square" alt="Vite 6" />
+  <img src="https://img.shields.io/badge/Node.js-24%20(Docker)-339933?style=flat-square" alt="Node.js 24 (Docker)" />
+  <img src="https://img.shields.io/badge/Redis-7-DC382D?style=flat-square" alt="Redis 7" />
+  <img src="https://img.shields.io/badge/Kafka-3.9.0-231F20?style=flat-square" alt="Kafka 3.9.0" />
+  <img src="https://img.shields.io/badge/MongoDB-7-47A248?style=flat-square" alt="MongoDB 7" />
+</p>
 
 ---
 
 ## Demo
 
-> **TODO:** Add a GIF or screenshots of the running web app with a one-line caption (skill graph, roadmap, milestone quiz, and GitHub verification flow). No UI screenshots exist in this repository yet.
+> **TODO:** Add a GIF or screenshots of the running web app with a one-line caption (skill graph, roadmap, milestone quiz, and GitHub verification flow). No live UI screenshots exist in this repository yet.
 
 ---
 
@@ -32,13 +50,6 @@ When a quiz fails, an async **AI** service generates a targeted revision plan ov
 - **GitHub repository verification**: Links one repository per track, reads up to 6 code files (max 8,000 characters), asks 3 short-answer questions, and marks the skill `MASTERED` at a score of `70%` or higher (up to 3 attempts).
 - **Coding workspace**: Provides a Monaco Editor UI backed by 48 seeded backend coding questions mapped to roadmap topics.
 - **Auth and sessions**: Supports email/password signup and GitHub **OAuth2** using HttpOnly **JWT** (JSON Web Token) cookies, rotating refresh tokens, multi-device session revocation, and **CSRF** (Cross-Site Request Forgery) protection.
-
-### What it is NOT for
-
-- **Not a live code judge yet**: `POST /api/code-verification/verify` returns `501 Not Implemented`. The sandboxed Java runner in `services/code-execution-engine` is standalone and not connected to the Gateway.
-- **Not a preloaded multi-track catalog**: **Flyway** (database migration tool) seeds only `backend-development`. Adding new tracks requires a `MENTOR` or `ADMIN` call to `POST /api/mentor/tracks`.
-- **Not for private GitHub repos by default**: `github-verification-service` fetches public repositories via **Octokit** (GitHub API client). Setting `GITHUB_TOKEN` only raises API rate limits.
-- **Not ready for multi-instance production as-is**: Async verification and revision statuses are stored in Gateway memory (max 5,000 entries). See [Good to know](#good-to-know).
 
 ---
 

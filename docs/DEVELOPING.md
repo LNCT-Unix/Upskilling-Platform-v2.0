@@ -1,6 +1,12 @@
-# Developing octoByte (AI Upskilling Platform v2.0)
+<p align="center">
+  <img src="../frontend/src/assets/octobyte-logo.jpeg" alt="octoByte — AI Learning Platform" width="220" />
+</p>
 
-Architecture, data stores, internal contracts, and testing reference for contributors. For install and usage steps, see [Readme.md](../Readme.md).
+<h1 align="center">Developing octoByte (AI Upskilling Platform v2.0)</h1>
+
+<p align="center">
+  Architecture, data stores, internal contracts, and testing reference for contributors. For install and usage steps, see <a href="../Readme.md">Readme.md</a>.
+</p>
 
 ---
 
