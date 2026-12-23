@@ -13,6 +13,7 @@ const Login = lazy(() => import('./components/auth/Login'));
 const Signup = lazy(() => import('./components/auth/Signup'));
 const MentorLogin = lazy(() => import('./components/mentor/login'));
 const MentorSignup = lazy(() => import('./components/mentor/signup'));
+const MentorDashboard = lazy(() => import('./components/mentor/MentorDashboard'));
 const OAuthCallback = lazy(() => import('./components/auth/OAuthCallback'));
 const Dashboard = lazy(() => import('./components/dashboard/Dashboard'));
 const Assessment = lazy(() => import('./components/assessment/Assessment'));
@@ -67,6 +68,7 @@ function App() {
           {/* Application pages sharing persistent Navbar */}
           <Route element={<AppLayout />}>
             <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/mentor/dashboard" element={<MentorDashboard />} />
             <Route path="/assessment" element={<Assessment />} />
             <Route path="/skills" element={<SkillGraph />} />
             <Route path="/profile" element={<Profile />} />

@@ -68,10 +68,10 @@ export default function MentorLogin() {
             <p className="text-sm text-gray-500 mb-6">Welcome back!</p>
             <button
               type="button"
-              onClick={() => navigate("/")}
+              onClick={() => navigate("/mentor/dashboard")}
               className="w-full bg-purple-600 hover:bg-purple-700 text-white py-3 rounded-md text-sm font-medium transition-colors cursor-pointer"
             >
-              Go to Home
+              Go to Mentor Dashboard
             </button>
           </div>
         ) : (
