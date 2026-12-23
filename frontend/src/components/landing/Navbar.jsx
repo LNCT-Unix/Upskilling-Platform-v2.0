@@ -7,6 +7,9 @@ const navigationLinks = [
   { id: "features", label: "Features" },
 ];
 
+const CTA_BUTTON_CLASS =
+  "bg-[#7056ED] hover:bg-[#5f44e2] text-white font-semibold text-sm px-6 py-2.5 rounded-full shadow-md shadow-purple-500/20 hover:shadow-lg transition-all flex items-center gap-1.5 cursor-pointer";
+
 export default function Navbar({ activeSection, setActiveSection }) {
   const navigate = useNavigate();
 
@@ -40,15 +43,15 @@ export default function Navbar({ activeSection, setActiveSection }) {
 
         <div className="flex items-center gap-4 sm:gap-6">
           <button
-            onClick={() => navigate("/login")}
-            className="text-sm font-semibold text-slate-700 hover:text-[#7056ED] transition-colors hidden sm:block"
+            onClick={() => navigate("/mentor/signup")}
+            className={CTA_BUTTON_CLASS}
           >
-            Sign In
+            <span>Mentor Sign Up</span>
           </button>
 
           <button
             onClick={() => navigate("/signup")}
-            className="bg-[#7056ED] hover:bg-[#5f44e2] text-white font-semibold text-sm px-6 py-2.5 rounded-full shadow-md shadow-purple-500/20 hover:shadow-lg transition-all flex items-center gap-1.5"
+            className={CTA_BUTTON_CLASS}
           >
             <span>Get started / Sign Up</span>
           </button>

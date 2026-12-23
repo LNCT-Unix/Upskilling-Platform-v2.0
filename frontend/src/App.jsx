@@ -11,6 +11,8 @@ import './App.css';
 const Landing = lazy(() => import('./components/landing/Landing'));
 const Login = lazy(() => import('./components/auth/Login'));
 const Signup = lazy(() => import('./components/auth/Signup'));
+const MentorLogin = lazy(() => import('./components/mentor/login'));
+const MentorSignup = lazy(() => import('./components/mentor/signup'));
 const OAuthCallback = lazy(() => import('./components/auth/OAuthCallback'));
 const Dashboard = lazy(() => import('./components/dashboard/Dashboard'));
 const Assessment = lazy(() => import('./components/assessment/Assessment'));
@@ -46,6 +48,8 @@ function App() {
           <Route path="/" element={<Landing />} />
           <Route path="/login" element={<Login />} />
           <Route path="/signup" element={<Signup />} />
+          <Route path="/mentor/login" element={<MentorLogin />} />
+          <Route path="/mentor/signup" element={<MentorSignup />} />
           <Route path="/oauth2/callback" element={<OAuthCallback />} />
 
           {/* Full-screen coding workspace */}
