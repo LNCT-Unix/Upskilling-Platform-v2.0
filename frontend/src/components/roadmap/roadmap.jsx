@@ -39,7 +39,7 @@ const isSafeUrl = (url) => typeof url === "string" && /^https?:\/\//i.test(url);
 const getRevisedKey = (step) => step?.skillSlug || step?.skillId || null;
 
 // Revised roadmap: only the topics the learner got wrong in the milestone test
-function RevisionPanel({ revision, onToggleItem, onRetake }) {
+function RevisionPanel({ revision, onToggleItem, onRetake, onTakeTest }) {
     const topics = revision.topics || [];
     const checklist = revision.checklist || [];
     const topicIds = new Set(topics.map((topic) => topic.topicId));
@@ -138,13 +138,20 @@ function RevisionPanel({ revision, onToggleItem, onRetake }) {
                 )}
             </div>
 
-            <div className="mt-4 flex justify-end">
+            <div className="mt-4 flex flex-wrap justify-end gap-3">
                 <button
                     type="button"
                     onClick={onRetake}
                     className="rounded-full bg-violet-600 px-5 py-2 text-xs font-semibold text-white hover:bg-violet-700 cursor-pointer"
                 >
                     I&apos;m ready — Retake Quiz
+                </button>
+                <button
+                    type="button"
+                    onClick={onTakeTest}
+                    className="rounded-full bg-slate-800 px-5 py-2 text-xs font-semibold text-white hover:bg-slate-900 cursor-pointer"
+                >
+                    Take Test →
                 </button>
             </div>
         </div>
@@ -437,6 +444,33 @@ export default function Roadmap() {
         [navigate, track]
     );
 
+    // Open the coding verification test for a step (used by "Take Test")
+    const openCodingTest = useCallback(
+        (step) => {
+            const title = getStepTitle(step);
+            const skillIdentifier =
+                step.skillSlug ||
+                step.skillId ||
+                step.slug ||
+                (title || "")
+                    .toLowerCase()
+                    .replace(/\band\b/g, "")
+                    .replace(/[^a-z0-9]+/g, "-")
+                    .replace(/^-|-$/g, "");
+            navigate(`/coding-verify/${encodeURIComponent(skillIdentifier)}`, {
+                state: {
+                    stepId: getStepId(step),
+                    stepTitle: title,
+                    track,
+                    skillId: step.skillId || "",
+                    skillSlug: step.skillSlug || "",
+                    topics: getStepTopics(step).map((topic) => getTopicName(topic)),
+                },
+            });
+        },
+        [navigate, track]
+    );
+
     const selectedCategory = categories.find((item) => item.id === openCategory);
 
     // Loading state screen
@@ -500,6 +534,7 @@ export default function Roadmap() {
                             revision={revision}
                             onToggleItem={toggleRevisionItem}
                             onRetake={() => openMilestone(revisedStep)}
+                            onTakeTest={() => openCodingTest(revisedStep)}
                         />
                     </div>
                 ) : (
@@ -716,6 +751,13 @@ export default function Roadmap() {
                                                 </button>
                                                 <button
                                                     type="button"
+                                                    onClick={() => openCodingTest(step)}
+                                                    className="rounded-full bg-slate-800 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-900 cursor-pointer"
+                                                >
+                                                    Take Test →
+                                                </button>
+                                                <button
+                                                    type="button"
                                                     onClick={() => openRevised(step)}
                                                     className="rounded-full border border-violet-300 bg-white px-4 py-2 text-xs font-semibold text-violet-700 hover:bg-violet-50 cursor-pointer"
                                                 >
@@ -869,15 +911,22 @@ export default function Roadmap() {
                                                 );
                                             })}
 
-                                            {/* Show the Quiz button only after every topic is completed */}
-                                            {allTopicsCompleted && !milestoneFailed && (
+                                            {/* Quiz and Test sit below the topics, also after a failed milestone */}
+                                            {(allTopicsCompleted || milestoneFailed) && (
                                                 <div className="mt-5 flex flex-wrap justify-end gap-3 border-t border-gray-200 pt-4">
                                                     <button
                                                         type="button"
                                                         onClick={() => openMilestone(step)}
                                                         className="rounded-full bg-violet-600 px-6 py-3 text-sm font-semibold text-white hover:bg-violet-700 transition-all cursor-pointer"
                                                     >
-                                                        Take Quiz →
+                                                        {milestoneFailed ? "Retake Quiz →" : "Take Quiz →"}
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => openCodingTest(step)}
+                                                        className="rounded-full bg-slate-800 px-6 py-3 text-sm font-semibold text-white hover:bg-slate-900 transition-all cursor-pointer"
+                                                    >
+                                                        Take Test →
                                                     </button>
                                                 </div>
                                             )}
