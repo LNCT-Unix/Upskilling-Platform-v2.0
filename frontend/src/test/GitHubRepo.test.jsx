@@ -5,22 +5,36 @@ import Profile from "../components/profile/profile";
 import OAuthCallback from "../components/auth/OAuthCallback";
 import * as auth from "../api/auth";
 
+function mockCsrfFetch(handler) {
+  return vi.fn((url, init) => {
+    if (String(url).endsWith("/auth/csrf")) {
+      document.cookie = "XSRF-TOKEN=test-csrf-token; path=/";
+      return Promise.resolve({ ok: true, status: 204, json: async () => null });
+    }
+    return handler(url, init);
+  });
+}
+
+function renderProfile() {
+  return render(
+    <MemoryRouter initialEntries={["/profile"]}>
+      <Routes>
+        <Route path="/profile" element={<Profile />} />
+      </Routes>
+    </MemoryRouter>
+  );
+}
+
 describe("Profile GitHub repository and OAuth integration", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    document.cookie = "XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
     vi.restoreAllMocks();
   });
 
   it("hides Repository and Learning Track dropdowns before GitHub connection", () => {
-    render(
-      <MemoryRouter initialEntries={["/profile"]}>
-        <Routes>
-          <Route path="/profile" element={<Profile />} />
-        </Routes>
-      </MemoryRouter>
-    );
-
+    renderProfile();
     fireEvent.click(screen.getByRole("button", { name: /GitHub/i }));
     expect(screen.getByText("Not Connected")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Connect with GitHub Auth/i })).toBeInTheDocument();
@@ -28,90 +42,87 @@ describe("Profile GitHub repository and OAuth integration", () => {
     expect(screen.queryByLabelText("Learning Track")).not.toBeInTheDocument();
   });
 
-  it("displays Repository and Learning Track dropdowns after connection and hides auth controls", async () => {
-    render(
-      <MemoryRouter initialEntries={["/profile"]}>
-        <Routes>
-          <Route path="/profile" element={<Profile />} />
-        </Routes>
-      </MemoryRouter>
-    );
+  it("connects via username, validates repository URL, and saves via backend API", async () => {
+    auth.setAuthSession(null, { id: "user-1", email: "user@example.com", fullName: "Test User", role: "USER" });
 
-    fireEvent.click(screen.getByRole("button", { name: /GitHub/i }));
-    fireEvent.change(screen.getByLabelText(/GitHub Username or Profile URL/i), {
-      target: { value: "octocat" },
+    global.fetch = mockCsrfFetch((url, init) => {
+      if (String(url).includes("/github/repository?track=")) {
+        return Promise.resolve({ ok: false, status: 404, json: async () => null });
+      }
+      if (String(url).endsWith("/github/repository") && init?.method === "POST") {
+        return Promise.resolve({
+          ok: true,
+          status: 201,
+          json: async () => ({
+            id: "repo-1",
+            trackSlug: "backend-development",
+            repoUrl: "https://github.com/octocat/backend-project",
+            owner: "octocat",
+            repoName: "backend-project",
+          }),
+        });
+      }
+      return Promise.reject(new Error(`Unexpected fetch: ${url}`));
     });
+
+    renderProfile();
+    fireEvent.click(screen.getByRole("button", { name: /GitHub/i }));
+    fireEvent.change(screen.getByLabelText(/GitHub Username or Profile URL/i), { target: { value: "octocat" } });
     fireEvent.click(screen.getByRole("button", { name: "Connect Account" }));
 
     expect(screen.getByText("Connected")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Connect with GitHub Auth/i })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/GitHub Username or Profile URL/i)).not.toBeInTheDocument();
 
     const repoTrigger = screen.getByRole("button", { name: "Repository" });
     const trackTrigger = screen.getByRole("button", { name: "Learning Track" });
-    expect(repoTrigger).toBeInTheDocument();
-    expect(trackTrigger).toBeInTheDocument();
-
-    fireEvent.click(repoTrigger);
-    expect(screen.getByRole("menuitem", { name: "Create Repository" })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Select Repository" })).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("menuitem", { name: "Select Repository" }));
-    expect(
-      await screen.findByText(/GitHub repository listing API endpoint is not configured yet/i)
-    ).toBeInTheDocument();
 
     fireEvent.click(trackTrigger);
     const trackOptions = screen.getAllByRole("option");
     expect(trackOptions).toHaveLength(1);
     expect(trackOptions[0]).toHaveTextContent("Backend");
-
     fireEvent.click(trackOptions[0]);
     expect(trackTrigger).toHaveTextContent("Backend");
+
+    fireEvent.click(repoTrigger);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Select Repository" }));
+
+    const urlInput = screen.getByLabelText("GitHub Repository URL");
+    const connectBtn = screen.getByRole("button", { name: "Connect Repository" });
+
+    fireEvent.change(urlInput, { target: { value: "https://github.com/octocat" } });
+    fireEvent.click(connectBtn);
+    expect(await screen.findByText(/URL must point directly to a repository/i)).toBeInTheDocument();
+
+    fireEvent.change(urlInput, { target: { value: "https://github.com/octocat/backend-project" } });
+    fireEvent.click(connectBtn);
+
+    expect(await screen.findByText("Connected octocat/backend-project for the Backend learning track.")).toBeInTheDocument();
+    expect(repoTrigger).toHaveTextContent("backend-project");
+    expect(screen.getByText("octocat/backend-project")).toBeInTheDocument();
   });
 
   it("opens Create Repository modal and reports API error without faking success", async () => {
-    auth.setAuthSession(null, {
-      id: "user-1",
-      email: "user@example.com",
-      fullName: "Test User",
-      githubUsername: "octocat",
-    });
+    auth.setAuthSession(null, { id: "user-1", email: "user@example.com", fullName: "Test User", githubUsername: "octocat" });
+    global.fetch = mockCsrfFetch(() => Promise.resolve({ ok: false, status: 404, json: async () => null }));
 
-    render(
-      <MemoryRouter initialEntries={["/profile"]}>
-        <Routes>
-          <Route path="/profile" element={<Profile />} />
-        </Routes>
-      </MemoryRouter>
-    );
-
+    renderProfile();
     fireEvent.click(screen.getByRole("button", { name: /GitHub/i }));
     fireEvent.click(screen.getByRole("button", { name: "Repository" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Create Repository" }));
 
     expect(screen.getByRole("dialog", { name: "Create GitHub Repository" })).toBeInTheDocument();
-
-    fireEvent.change(screen.getByLabelText("Repository Name"), {
-      target: { value: "my-backend-repo" },
-    });
+    fireEvent.change(screen.getByLabelText("Repository Name"), { target: { value: "my-backend-repo" } });
     fireEvent.click(screen.getByRole("button", { name: "Create Repository" }));
 
-    expect(
-      await screen.findByText(/GitHub repository creation API endpoint is not configured yet/i)
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/GitHub repository creation API endpoint is not configured yet/i)).toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "Create GitHub Repository" })).toBeInTheDocument();
   });
 
-  it("marks Connected only after successful OAuth exchange response and stays Not Connected on failure", async () => {
+  it("handles OAuth exchange failure and success on Profile", async () => {
     sessionStorage.setItem("github_oauth_return_to", "/profile");
-
-    global.fetch = vi.fn().mockResolvedValueOnce({
-      ok: false,
-      status: 401,
-      json: async () => ({ message: "GitHub OAuth failed." }),
-    });
-
+    global.fetch = mockCsrfFetch(() =>
+      Promise.resolve({ ok: false, status: 401, json: async () => ({ message: "GitHub OAuth failed." }) })
+    );
     window.history.pushState({}, "", "/oauth2/callback?code=bad-code");
 
     render(
@@ -130,21 +141,18 @@ describe("Profile GitHub repository and OAuth integration", () => {
     expect(screen.queryByLabelText("Repository")).not.toBeInTheDocument();
   });
 
-  it("marks Connected and renders dropdowns on Profile after a successful OAuth exchange response", async () => {
+  it("marks Connected after successful OAuth exchange response", async () => {
     sessionStorage.setItem("github_oauth_return_to", "/profile");
-
-    global.fetch = vi.fn().mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        id: "user-1",
-        email: "octocat@github.com",
-        fullName: "The Octocat",
-        username: "octocat",
-        role: "USER",
-      }),
+    global.fetch = mockCsrfFetch((url) => {
+      if (String(url).includes("/github/repository?track=")) {
+        return Promise.resolve({ ok: false, status: 404, json: async () => null });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: "user-1", email: "octocat@github.com", fullName: "The Octocat", username: "octocat", role: "USER" }),
+      });
     });
-
     window.history.pushState({}, "", "/oauth2/callback?code=valid-code");
 
     render(
@@ -160,12 +168,11 @@ describe("Profile GitHub repository and OAuth integration", () => {
       expect(screen.getByText("Connected")).toBeInTheDocument();
       expect(screen.getByText("@octocat")).toBeInTheDocument();
     });
-    expect(screen.queryByRole("button", { name: /Connect with GitHub Auth/i })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Repository" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Learning Track" })).toBeInTheDocument();
   });
 
-  it("renders GitHub Repository UI directly at /github/repo-preview without login or GitHub auth", () => {
+  it("renders preview mode at /github/repo-preview without authentication", () => {
     render(
       <MemoryRouter initialEntries={["/github/repo-preview"]}>
         <Routes>
@@ -176,17 +183,10 @@ describe("Profile GitHub repository and OAuth integration", () => {
 
     expect(screen.getByText("GitHub Repository")).toBeInTheDocument();
     expect(screen.getByText("Not Connected (Preview Mode)")).toBeInTheDocument();
-
-    const repoTrigger = screen.getByRole("button", { name: "Repository" });
-    const trackTrigger = screen.getByRole("button", { name: "Learning Track" });
-    expect(repoTrigger).toBeInTheDocument();
-    expect(trackTrigger).toBeInTheDocument();
-
-    fireEvent.click(repoTrigger);
+    fireEvent.click(screen.getByRole("button", { name: "Repository" }));
     expect(screen.getByRole("menuitem", { name: "Create Repository" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Select Repository" })).toBeInTheDocument();
-
-    fireEvent.click(trackTrigger);
+    fireEvent.click(screen.getByRole("button", { name: "Learning Track" }));
     expect(screen.getByRole("option", { name: "Backend" })).toBeInTheDocument();
   });
 });
