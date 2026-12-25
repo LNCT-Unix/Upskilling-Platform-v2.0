@@ -2,7 +2,7 @@
 -- Tables:
 -- 1. mentor_profiles this stores the unique mentor key generated once per mentor
 --   2. mentor_student_links - M:N junction linking students to mentors
--
+
 
 CREATE TABLE IF NOT EXISTS mentor_profiles (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

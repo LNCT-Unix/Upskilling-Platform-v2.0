@@ -3,6 +3,12 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { API_BASE_URL } from "../../api/config";
 import { apiFetch, clearAuthSession } from "../../api/auth";
 
+const POLL_INTERVAL_MS = 1500;
+const MAX_START_POLLS = 30;
+const MAX_SUBMIT_POLLS = 20;
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 const questionText = (q) => q.question || q.questionText || q.text || "";
 
 // Options can come as { A: "..." } or a plain list, so normalise both.
@@ -42,11 +48,13 @@ export default function CodeVerification() {
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState("");
   const startedRef = useRef(false);
+  const mountedRef = useRef(true);
   const pollRunRef = useRef(0);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
-      pollRunRef.current += 1;
+      mountedRef.current = false;
     };
   }, []);
 
@@ -72,33 +80,79 @@ export default function CodeVerification() {
     [navigate]
   );
 
+  const isActiveRun = useCallback((runId) => mountedRef.current && pollRunRef.current === runId, []);
+
+  const pollRequestStatus = useCallback(
+    async (requestId, runId) => {
+      for (let attempt = 0; attempt < MAX_START_POLLS; attempt++) {
+        await delay(POLL_INTERVAL_MS);
+        if (!isActiveRun(runId)) return null;
+
+        const current = await call(`/github/verify/requests/${encodeURIComponent(requestId)}/status`);
+        if (!isActiveRun(runId) || !current) return null;
+
+        if (current.kafkaSynced || (current.status && current.status !== "QUEUED")) {
+          return current;
+        }
+      }
+      throw new Error("Verification is taking longer than expected. Please retry.");
+    },
+    [call, isActiveRun]
+  );
+
   const startTest = useCallback(async () => {
-    pollRunRef.current += 1;
+    const runId = ++pollRunRef.current;
     setLoading(true);
     setError("");
     setResult(null);
     setStatus(null);
+    setQuestions([]);
+    setSessionId("");
     try {
       const payload = { track, topicOrMilestone: topic };
       if (skillId) payload.skillId = skillId;
       if (skillSlug) payload.skillSlug = skillSlug;
 
-      const data = await call("/github/verify/start", {
+      let data = await call("/github/verify/start", {
         method: "POST",
         body: JSON.stringify(payload),
       });
-      if (!data) return;
+      if (!data || !isActiveRun(runId)) return;
+
+      const hasQuestions = Array.isArray(data.questions) && data.questions.length > 0;
+      if (!hasQuestions && data.status === "QUEUED" && data.requestId) {
+        data = await pollRequestStatus(data.requestId, runId);
+        if (!data || !isActiveRun(runId)) return;
+      }
+
+      if (data.status === "FAILED") {
+        throw new Error(data.errorMessage || "GitHub verification failed.");
+      }
+      if (data.status === "CODE_REJECTED") {
+        throw new Error(
+          data.verification?.summary ||
+            "Repository code did not pass the relevance check for this topic."
+        );
+      }
 
       const list = Array.isArray(data.questions) ? data.questions : [];
-      setSessionId(data.sessionId || "");
+      if (!data.sessionId || list.length === 0) {
+        throw new Error("No verification questions were generated for this repository.");
+      }
+
+      setSessionId(data.sessionId);
       setQuestions(list);
       setAnswers(new Array(list.length).fill(""));
     } catch (err) {
-      setError(err.message || "Could not load the coding test.");
+      if (isActiveRun(runId)) {
+        setError(err.message || "Could not load the coding test.");
+      }
     } finally {
-      setLoading(false);
+      if (isActiveRun(runId)) {
+        setLoading(false);
+      }
     }
-  }, [call, skillId, skillSlug, topic, track]);
+  }, [call, isActiveRun, pollRequestStatus, skillId, skillSlug, topic, track]);
 
   useEffect(() => {
     if (startedRef.current) return;
@@ -110,16 +164,16 @@ export default function CodeVerification() {
   const syncStatus = useCallback(
     async (id) => {
       const runId = ++pollRunRef.current;
-      for (let attempt = 0; attempt < 8; attempt++) {
+      for (let attempt = 0; attempt < MAX_SUBMIT_POLLS; attempt++) {
         const current = await call(`/github/verify/sessions/${encodeURIComponent(id)}/status`).catch(() => null);
-        if (pollRunRef.current !== runId) return;
+        if (!isActiveRun(runId)) return;
         if (current) setStatus(current);
         if (current?.kafkaSynced) break;
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-        if (pollRunRef.current !== runId) return;
+        await delay(POLL_INTERVAL_MS);
+        if (!isActiveRun(runId)) return;
       }
     },
-    [call]
+    [call, isActiveRun]
   );
 
   const verifyCode = async () => {
@@ -157,7 +211,8 @@ export default function CodeVerification() {
     "rounded-full bg-slate-100 px-6 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer";
 
   const evaluation = status?.evaluation || result?.evaluation || {};
-  const passed = evaluation.passed ?? result?.status === "PASSED";
+  const displayStatus = status?.status || result?.status;
+  const passed = evaluation.passed ?? displayStatus === "PASSED";
 
   return (
     <div className="mx-auto max-w-3xl space-y-4 p-6">
@@ -205,7 +260,7 @@ export default function CodeVerification() {
               passed ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"
             }`}
           >
-            {passed ? "Passed" : result.status === "FAILED" ? "Not Passed" : result.status || "Submitted"}
+            {passed ? "Passed" : displayStatus === "FAILED" ? "Not Passed" : displayStatus || "Submitted"}
           </span>
           <h1 className="text-2xl font-extrabold text-slate-800">Code Verification Result</h1>
           {evaluation.score != null && (

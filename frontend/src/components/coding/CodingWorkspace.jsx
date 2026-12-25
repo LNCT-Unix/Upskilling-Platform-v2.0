@@ -128,6 +128,21 @@ function CodingWorkspace({ track = "" }) {
 
       setHasSavedRepo(true);
       setMessage("Repository submitted successfully for verification.");
+
+      const skillIdentifier = state?.skillSlug || state?.skillId || skillId;
+      navigate(
+        `/coding-verify/${encodeURIComponent(skillIdentifier)}?track=${encodeURIComponent(resolvedTrack)}`,
+        {
+          state: {
+            stepId: state?.stepId,
+            stepTitle: state?.stepTitle,
+            track: resolvedTrack,
+            skillId: state?.skillId || "",
+            skillSlug: state?.skillSlug || "",
+            topics: Array.isArray(state?.topics) ? state.topics : [],
+          },
+        }
+      );
     } catch (err) {
       setSubmitError(err.message || "Could not submit repository link.");
     } finally {

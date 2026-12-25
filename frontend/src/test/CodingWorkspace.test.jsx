@@ -65,6 +65,7 @@ describe("CodingWorkspace", () => {
       <MemoryRouter initialEntries={["/coding-workspace/variables-data-types?track=backend-development"]}>
         <Routes>
           <Route path="/coding-workspace/:skillId" element={<CodingWorkspace />} />
+          <Route path="/coding-verify/:skillSlug" element={<div>Verification Page</div>} />
         </Routes>
       </MemoryRouter>
     );
@@ -86,9 +87,7 @@ describe("CodingWorkspace", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /Submit & Verify/i }));
 
-    expect(
-      await screen.findByText("Repository submitted successfully for verification.")
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Verification Page")).toBeInTheDocument();
 
     await waitFor(() => {
       const putCall = fetchMock.mock.calls.find(
