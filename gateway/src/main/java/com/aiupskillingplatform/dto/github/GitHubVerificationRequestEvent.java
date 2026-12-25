@@ -12,5 +12,6 @@ public record GitHubVerificationRequestEvent(
         String targetPath,
         String topicOrMilestone,
         String skillId,
-        String skillSlug
+        String skillSlug,
+        String taskDescription
 ) {}

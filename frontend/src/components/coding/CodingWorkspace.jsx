@@ -140,6 +140,7 @@ function CodingWorkspace({ track = "" }) {
             skillId: state?.skillId || "",
             skillSlug: state?.skillSlug || "",
             topics: Array.isArray(state?.topics) ? state.topics : [],
+            taskDescription: question?.questionText || "",
           },
         }
       );

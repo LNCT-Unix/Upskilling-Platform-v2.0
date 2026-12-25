@@ -38,6 +38,7 @@ export default function CodeVerification() {
   const skillSlug = state?.skillSlug || (looksLikeId ? "" : param);
   const track = state?.track || new URLSearchParams(search).get("track") || "backend-development";
   const topic = state?.stepTitle || state?.topicOrMilestone || skillSlug || skillId;
+  const taskDescription = (state?.taskDescription || "").trim();
 
   const [sessionId, setSessionId] = useState("");
   const [questions, setQuestions] = useState([]);
@@ -112,6 +113,7 @@ export default function CodeVerification() {
       const payload = { track, topicOrMilestone: topic };
       if (skillId) payload.skillId = skillId;
       if (skillSlug) payload.skillSlug = skillSlug;
+      if (taskDescription) payload.taskDescription = taskDescription;
 
       let data = await call("/github/verify/start", {
         method: "POST",
@@ -152,7 +154,7 @@ export default function CodeVerification() {
         setLoading(false);
       }
     }
-  }, [call, isActiveRun, pollRequestStatus, skillId, skillSlug, topic, track]);
+  }, [call, isActiveRun, pollRequestStatus, skillId, skillSlug, taskDescription, topic, track]);
 
   useEffect(() => {
     if (startedRef.current) return;

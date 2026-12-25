@@ -159,6 +159,7 @@ export async function handleKafkaMessage(
       folderPath: payload.folderPath,
       filePath: payload.filePath,
       topicOrMilestone: payload.topicOrMilestone,
+      taskDescription: payload.taskDescription,
       requestId,
       source: "kafka",
       skillId: payload.skillId,

@@ -27,6 +27,9 @@ public class StartGitHubVerificationRequest {
     @Size(max = 200, message = "topicOrMilestone must be at most 200 characters")
     private String topicOrMilestone;
 
+    @Size(max = 2000, message = "taskDescription must be at most 2000 characters")
+    private String taskDescription;
+
     private String requestId;
 
     private String skillId;

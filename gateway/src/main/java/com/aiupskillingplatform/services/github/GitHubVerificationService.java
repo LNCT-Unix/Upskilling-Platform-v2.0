@@ -73,7 +73,8 @@ public class GitHubVerificationService {
                 trimOrNull(request.getTargetPath()),
                 topicOrMilestone,
                 skillId,
-                skillSlug
+                skillSlug,
+                trimOrNull(request.getTaskDescription())
         );
 
         GitHubVerificationStatusResponse queued = statusStore.markRequestQueued(

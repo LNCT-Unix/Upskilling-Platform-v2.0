@@ -73,6 +73,7 @@ export async function createOrGetVerificationSession({
   folderPath = "",
   filePath = "",
   topicOrMilestone = "",
+  taskDescription = "",
   requestId = null,
   source = "manual",
   skillId = null,
@@ -121,6 +122,7 @@ export async function createOrGetVerificationSession({
   const { verification, questions } = await verifyRepoAndGenerateQuestions({
     files,
     topicOrMilestone,
+    taskDescription,
     repositoryFullName,
   });
 
