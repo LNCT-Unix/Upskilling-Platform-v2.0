@@ -39,7 +39,7 @@ const isSafeUrl = (url) => typeof url === "string" && /^https?:\/\//i.test(url);
 const getRevisedKey = (step) => step?.skillSlug || step?.skillId || null;
 
 // Revised roadmap: only the topics the learner got wrong in the milestone test
-function RevisionPanel({ revision, onToggleItem, onRetake, onCodingQuestions, onTakeTest }) {
+function RevisionPanel({ revision, onToggleItem, onRetake, onCodingQuestions }) {
     const topics = revision.topics || [];
     const checklist = revision.checklist || [];
     const topicIds = new Set(topics.map((topic) => topic.topicId));
@@ -52,11 +52,10 @@ function RevisionPanel({ revision, onToggleItem, onRetake, onCodingQuestions, on
                 type="button"
                 onClick={() => onToggleItem(revision._id, item.itemId, !item.completed)}
                 title={item.completed ? "Mark as not done" : "Mark as done"}
-                className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold cursor-pointer transition-colors ${
-                    item.completed
-                        ? "border-green-500 bg-green-500 text-white"
-                        : "border-slate-300 bg-white text-transparent hover:border-violet-400"
-                }`}
+                className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold cursor-pointer transition-colors ${item.completed
+                    ? "border-green-500 bg-green-500 text-white"
+                    : "border-slate-300 bg-white text-transparent hover:border-violet-400"
+                    }`}
             >
                 ✓
             </button>
@@ -152,13 +151,6 @@ function RevisionPanel({ revision, onToggleItem, onRetake, onCodingQuestions, on
                     className="rounded-full bg-emerald-600 px-5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer"
                 >
                     Coding Questions →
-                </button>
-                <button
-                    type="button"
-                    onClick={onTakeTest}
-                    className="rounded-full bg-slate-800 px-5 py-2 text-xs font-semibold text-white hover:bg-slate-900 cursor-pointer"
-                >
-                    Take Test →
                 </button>
             </div>
         </div>
@@ -451,27 +443,36 @@ export default function Roadmap() {
         [navigate, track]
     );
 
-    // Open the coding verification test for a step (used by "Take Test")
-    const openCodingTest = useCallback(
-        (step) => {
-            const title = getStepTitle(step);
+    // Open the 3-question GitHub viva assessment for a completed category (used by "Take Test")
+    const openCategoryTest = useCallback(
+        (category) => {
+            const steps = category?.steps || [];
+            const lastStep = steps[steps.length - 1];
+            const title = category?.title || getStepTitle(lastStep);
             const skillIdentifier =
-                step.skillSlug ||
-                step.skillId ||
-                step.slug ||
+                lastStep?.skillSlug ||
+                lastStep?.skillId ||
                 (title || "")
                     .toLowerCase()
                     .replace(/\band\b/g, "")
                     .replace(/[^a-z0-9]+/g, "-")
                     .replace(/^-|-$/g, "");
-            navigate(`/coding-verify/${encodeURIComponent(skillIdentifier)}`, {
+            const params = new URLSearchParams({
+                track,
+                skillSlug: lastStep?.skillSlug || skillIdentifier,
+            });
+            navigate(`/github-assessment/${encodeURIComponent(skillIdentifier)}?${params.toString()}`, {
                 state: {
-                    stepId: getStepId(step),
+                    categoryId: category?.id,
+                    categoryTitle: category?.title,
+                    stepId: lastStep ? getStepId(lastStep) : undefined,
                     stepTitle: title,
                     track,
-                    skillId: step.skillId || "",
-                    skillSlug: step.skillSlug || "",
-                    topics: getStepTopics(step).map((topic) => getTopicName(topic)),
+                    skillId: lastStep?.skillId || "",
+                    skillSlug: lastStep?.skillSlug || "",
+                    topics: steps.flatMap((step) =>
+                        getStepTopics(step).map((topic) => getTopicName(topic))
+                    ),
                 },
             });
         },
@@ -569,7 +570,6 @@ export default function Roadmap() {
                             onToggleItem={toggleRevisionItem}
                             onRetake={() => openMilestone(revisedStep)}
                             onCodingQuestions={() => openCodingWorkspace(revisedStep)}
-                            onTakeTest={() => openCodingTest(revisedStep)}
                         />
                     </div>
                 ) : (
@@ -630,21 +630,25 @@ export default function Roadmap() {
                     {categories.map((cat) => {
                         const status = getCategoryStatus(cat);
                         const locked = status === "Locked" || status === "LOCKED";
+                        const completedCategory = status === "Completed";
                         const steps = cat.steps || [];
                         const done = steps.filter(isStepCompleted).length;
 
                         return (
-                            <button
+                            <div
                                 key={cat.id}
-                                disabled={locked}
-                                onClick={() => setOpenCategory(cat.id)}
-                                className={`w-full rounded-2xl bg-white p-5 shadow flex items-center justify-between text-left ${
-                                    locked
-                                        ? "opacity-60 cursor-not-allowed"
-                                        : "cursor-pointer hover:shadow-md"
+                                className={`w-full rounded-2xl bg-white p-5 shadow flex flex-wrap items-center justify-between gap-3 ${
+                                    locked ? "opacity-60" : "hover:shadow-md"
                                 }`}
                             >
-                                <div>
+                                <button
+                                    type="button"
+                                    disabled={locked}
+                                    onClick={() => setOpenCategory(cat.id)}
+                                    className={`flex-1 text-left ${
+                                        locked ? "cursor-not-allowed" : "cursor-pointer"
+                                    }`}
+                                >
                                     <h3 className="text-lg font-bold text-slate-800">
                                         {locked && "🔒 "}
                                         {cat.id}. {cat.title}
@@ -653,16 +657,28 @@ export default function Roadmap() {
                                     <p className="text-sm text-slate-500">
                                         {done} of {steps.length} steps completed
                                     </p>
-                                </div>
+                                </button>
 
-                                <span
-                                    className={`text-xs font-bold px-3 py-1.5 rounded-full ${
-                                        badgeStyle[status] || "bg-slate-100 text-slate-500"
-                                    }`}
-                                >
-                                    {status}
-                                </span>
-                            </button>
+                                <div className="flex items-center gap-3 shrink-0">
+                                    {completedCategory && (
+                                        <button
+                                            type="button"
+                                            onClick={() => openCategoryTest(cat)}
+                                            className="rounded-full bg-slate-800 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-900 cursor-pointer"
+                                        >
+                                            Take Test →
+                                        </button>
+                                    )}
+
+                                    <span
+                                        className={`text-xs font-bold px-3 py-1.5 rounded-full ${
+                                            badgeStyle[status] || "bg-slate-100 text-slate-500"
+                                        }`}
+                                    >
+                                        {status}
+                                    </span>
+                                </div>
+                            </div>
                         );
                     })}
                 </div>
@@ -711,17 +727,15 @@ export default function Roadmap() {
                             return (
                                 <div
                                     key={id}
-                                    className={`rounded-2xl bg-white shadow ${
-                                        locked ? "opacity-60" : ""
-                                    }`}
+                                    className={`rounded-2xl bg-white shadow ${locked ? "opacity-60" : ""
+                                        }`}
                                 >
                                     <div className="flex flex-wrap items-center justify-between gap-2 p-5">
                                         <button
                                             disabled={locked}
                                             onClick={() => setOpenStep(isOpen ? null : id)}
-                                            className={`flex-1 text-left ${
-                                                locked ? "cursor-not-allowed" : "cursor-pointer"
-                                            }`}
+                                            className={`flex-1 text-left ${locked ? "cursor-not-allowed" : "cursor-pointer"
+                                                }`}
                                         >
                                             <h4 className="text-lg font-bold text-slate-800">
                                                 {locked && "🔒 "}
@@ -755,9 +769,8 @@ export default function Roadmap() {
                                                 </button>
                                             )}
                                             <span
-                                                className={`text-xs font-bold px-3 py-1.5 rounded-full ${
-                                                    badgeStyle[status] || "bg-slate-100 text-slate-500"
-                                                }`}
+                                                className={`text-xs font-bold px-3 py-1.5 rounded-full ${badgeStyle[status] || "bg-slate-100 text-slate-500"
+                                                    }`}
                                             >
                                                 {status}
                                             </span>
@@ -790,13 +803,6 @@ export default function Roadmap() {
                                                     className="rounded-full bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer"
                                                 >
                                                     Coding Questions →
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => openCodingTest(step)}
-                                                    className="rounded-full bg-slate-800 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-900 cursor-pointer"
-                                                >
-                                                    Take Test →
                                                 </button>
                                                 <button
                                                     type="button"
@@ -869,11 +875,10 @@ export default function Roadmap() {
                                                                                 : "Mark as not done"
                                                                             : "Mark as done"
                                                                     }
-                                                                    className={`flex h-7 w-7 items-center justify-center rounded-full border-2 text-sm font-bold cursor-pointer disabled:cursor-not-allowed transition-colors ${
-                                                                        done
-                                                                            ? "border-green-500 bg-green-500 text-white"
-                                                                            : "border-slate-300 bg-white text-transparent hover:border-violet-400"
-                                                                    }`}
+                                                                    className={`flex h-7 w-7 items-center justify-center rounded-full border-2 text-sm font-bold cursor-pointer disabled:cursor-not-allowed transition-colors ${done
+                                                                        ? "border-green-500 bg-green-500 text-white"
+                                                                        : "border-slate-300 bg-white text-transparent hover:border-violet-400"
+                                                                        }`}
                                                                 >
                                                                     ✓
                                                                 </button>
@@ -895,11 +900,10 @@ export default function Roadmap() {
                                                                                 setResourceType(type);
                                                                                 loadResources(key, type);
                                                                             }}
-                                                                            className={`rounded-full px-3 py-1 text-xs font-semibold cursor-pointer transition-colors ${
-                                                                                resourceType === type
-                                                                                    ? "bg-violet-600 text-white"
-                                                                                    : "bg-white text-violet-700 border border-violet-200 hover:bg-violet-100"
-                                                                            }`}
+                                                                            className={`rounded-full px-3 py-1 text-xs font-semibold cursor-pointer transition-colors ${resourceType === type
+                                                                                ? "bg-violet-600 text-white"
+                                                                                : "bg-white text-violet-700 border border-violet-200 hover:bg-violet-100"
+                                                                                }`}
                                                                         >
                                                                             {label}
                                                                         </button>
@@ -953,7 +957,7 @@ export default function Roadmap() {
                                                 );
                                             })}
 
-                                            {/* Quiz and Test sit below the topics, also after a failed milestone */}
+                                            {/* Quiz and Coding Questions sit below the topics, also after a failed milestone */}
                                             {(allTopicsCompleted || milestoneFailed) && (
                                                 <div className="mt-5 flex flex-wrap justify-end gap-3 border-t border-gray-200 pt-4">
                                                     <button
@@ -970,13 +974,6 @@ export default function Roadmap() {
                                                     >
                                                         Coding Questions →
                                                     </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => openCodingTest(step)}
-                                                        className="rounded-full bg-slate-800 px-6 py-3 text-sm font-semibold text-white hover:bg-slate-900 transition-all cursor-pointer"
-                                                    >
-                                                        Take Test →
-                                                    </button>
                                                 </div>
                                             )}
                                         </div>
@@ -985,6 +982,26 @@ export default function Roadmap() {
                             );
                         })}
                     </div>
+
+                    {getCategoryStatus(selectedCategory) === "Completed" && (
+                        <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow">
+                            <div>
+                                <p className="text-sm font-bold text-slate-800">
+                                    {selectedCategory.title} completed
+                                </p>
+                                <p className="text-xs text-slate-500">
+                                    Take the 3-question viva test based on your GitHub repository.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => openCategoryTest(selectedCategory)}
+                                className="rounded-full bg-slate-800 px-6 py-3 text-sm font-semibold text-white hover:bg-slate-900 transition-all cursor-pointer"
+                            >
+                                Take Test →
+                            </button>
+                        </div>
+                    )}
                 </div>
             )}
         </div>

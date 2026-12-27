@@ -1,18 +1,57 @@
 
-import { useState } from 'react';
-import { useSearchParams, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { API_BASE_URL } from '../../api/config';
 import { apiFetch } from '../../api/auth';
 
+const POLL_INTERVAL_MS = 1500;
+const MAX_START_POLLS = 30;
+const MAX_SUBMIT_POLLS = 20;
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const getQuestionText = (q) => q?.question || q?.questionText || q?.text || '';
+
 export default function GitHubAssessment() {
   const navigate = useNavigate();
+  const { skillSlug: paramSlug } = useParams();
+  const { state } = useLocation();
   const [searchParams] = useSearchParams();
 
-  const track = searchParams.get('track') || 'backend-development';
+  const decodedParam = decodeURIComponent(paramSlug || '');
+  const looksLikeId = /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(decodedParam);
+
+  const track =
+    state?.track ||
+    searchParams.get('track') ||
+    'backend-development';
+  const skillId =
+    state?.skillId ||
+    searchParams.get('skillId') ||
+    (looksLikeId ? decodedParam : '');
   const skillSlug =
+    state?.skillSlug ||
     searchParams.get('skillSlug') ||
     searchParams.get('skill') ||
-    '';
+    (looksLikeId ? '' : decodedParam);
+  const topicOrMilestone =
+    state?.stepTitle ||
+    state?.topicOrMilestone ||
+    skillSlug ||
+    skillId;
+
+  const mountedRef = useRef(true);
+  const pollRunRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const isActiveRun = (runId) =>
+    mountedRef.current && pollRunRef.current === runId;
 
   // Screens: start | test | review | result
   const [screen, setScreen] = useState('start');
@@ -37,12 +76,77 @@ export default function GitHubAssessment() {
   const secondaryButton =
     'px-7 py-2.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm cursor-pointer disabled:opacity-50';
 
+  // Poll async start request until questions are ready
+  async function pollStartStatus(requestId, runId) {
+    for (let attempt = 0; attempt < MAX_START_POLLS; attempt++) {
+      await delay(POLL_INTERVAL_MS);
+      if (!isActiveRun(runId)) return null;
+
+      const res = await apiFetch(
+        `${API_BASE_URL}/github/verify/requests/${encodeURIComponent(requestId)}/status`
+      );
+
+      if (res.status === 401) {
+        navigate('/login');
+        return null;
+      }
+
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+
+      const current = await res.json();
+      if (!isActiveRun(runId)) return null;
+
+      if (
+        current.kafkaSynced ||
+        (current.status && current.status !== 'QUEUED')
+      ) {
+        return current;
+      }
+    }
+    throw new Error('Assessment is taking longer than expected. Please retry.');
+  }
+
+  // Poll async submission until evaluation finishes
+  async function pollSessionStatus(id, runId) {
+    for (let attempt = 0; attempt < MAX_SUBMIT_POLLS; attempt++) {
+      const res = await apiFetch(
+        `${API_BASE_URL}/github/verify/sessions/${encodeURIComponent(id)}/status`
+      );
+
+      if (res.status === 401) {
+        navigate('/login');
+        return;
+      }
+
+      if (!isActiveRun(runId)) return;
+
+      if (res.ok) {
+        const current = await res.json();
+        if (!isActiveRun(runId)) return;
+        if (current.evaluation) setEvaluation(current.evaluation);
+        if (current.status) setAssessmentStatus(current.status);
+        if (current.kafkaSynced) break;
+      }
+
+      await delay(POLL_INTERVAL_MS);
+      if (!isActiveRun(runId)) return;
+    }
+  }
+
   // 1. Start GitHub Assessment
   async function startAssessment() {
+    const runId = ++pollRunRef.current;
     setLoading(true);
     setMessage('');
 
     try {
+      const payload = { track };
+      if (skillId) payload.skillId = skillId;
+      if (skillSlug) payload.skillSlug = skillSlug;
+      if (topicOrMilestone) payload.topicOrMilestone = topicOrMilestone;
+
       const res = await apiFetch(
         `${API_BASE_URL}/github/verify/start`,
         {
@@ -50,10 +154,7 @@ export default function GitHubAssessment() {
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({
-            track,
-            skillSlug,
-          }),
+          body: JSON.stringify(payload),
         }
       );
 
@@ -63,10 +164,29 @@ export default function GitHubAssessment() {
       }
 
       if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.message || errData.error || `HTTP ${res.status}`);
       }
 
-      const data = await res.json();
+      let data = await res.json();
+      if (!isActiveRun(runId)) return;
+
+      const hasQuestions =
+        Array.isArray(data.questions) && data.questions.length > 0;
+      if (!hasQuestions && data.status === 'QUEUED' && data.requestId) {
+        data = await pollStartStatus(data.requestId, runId);
+        if (!data || !isActiveRun(runId)) return;
+      }
+
+      if (data.status === 'FAILED') {
+        throw new Error(data.errorMessage || 'GitHub verification failed.');
+      }
+      if (data.status === 'CODE_REJECTED') {
+        throw new Error(
+          data.verification?.summary ||
+            'Repository code did not pass the relevance check for this topic.'
+        );
+      }
 
       if (!data.sessionId) {
         throw new Error('Session ID not received from backend.');
@@ -88,12 +208,17 @@ export default function GitHubAssessment() {
       setScreen('test');
 
     } catch (err) {
-      console.error('GitHub assessment start error:', err);
-      setMessage(
-        'Unable to start assessment. Please check your backend connection.'
-      );
+      if (isActiveRun(runId)) {
+        console.error('GitHub assessment start error:', err);
+        setMessage(
+          err.message ||
+            'Unable to start assessment. Please check your backend connection.'
+        );
+      }
     } finally {
-      setLoading(false);
+      if (isActiveRun(runId)) {
+        setLoading(false);
+      }
     }
   }
 
@@ -166,6 +291,11 @@ export default function GitHubAssessment() {
       setEvaluation(data.evaluation || null);
       setAssessmentStatus(data.status || '');
       setScreen('result');
+
+      const submitRunId = ++pollRunRef.current;
+      if (!data.kafkaSynced && !data.evaluation) {
+        pollSessionStatus(sessionId, submitRunId);
+      }
 
     } catch (err) {
       console.error('GitHub assessment submission error:', err);
@@ -277,7 +407,7 @@ export default function GitHubAssessment() {
               </span>
 
               <h2 className="text-xl font-bold text-slate-800 leading-relaxed">
-                {question.question || question.text}
+                {getQuestionText(question)}
               </h2>
             </div>
 
@@ -375,7 +505,7 @@ export default function GitHubAssessment() {
                   </div>
 
                   <p className="text-sm font-semibold text-slate-800">
-                    {q.question || q.text}
+                    {getQuestionText(q)}
                   </p>
 
                   <p className="text-sm text-slate-600 whitespace-pre-wrap">
@@ -480,7 +610,7 @@ export default function GitHubAssessment() {
 
             <div className="flex flex-wrap justify-center gap-3">
               <button
-                onClick={() => navigate('/roadmap')}
+                onClick={() => navigate(`/roadmap?track=${encodeURIComponent(track)}`)}
                 className={button}
               >
                 View Roadmap
