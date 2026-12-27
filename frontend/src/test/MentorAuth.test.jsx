@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import Landing from "../components/landing/Landing";
+import AppLayout from "../components/layout/AppLayout";
+import MentorDashboard from "../components/mentor/MentorDashboard";
 import MentorLogin from "../components/mentor/login";
 import MentorSignup from "../components/mentor/signup";
 
@@ -149,5 +151,25 @@ describe("Mentor Authentication & Landing Navigation", () => {
     );
     fireEvent.click(screen.getByRole("link", { name: "Sign up as a Mentor" }));
     expect(screen.getByRole("heading", { name: "Create Your Mentor Account" })).toBeInTheDocument();
+  });
+
+  it("hides Dashboard, Take IRT Test, View Skill Graph, and Roadmap on Mentor Dashboard", () => {
+    render(
+      <MemoryRouter initialEntries={["/mentor/dashboard"]}>
+        <Routes>
+          <Route element={<AppLayout />}>
+            <Route path="/mentor/dashboard" element={<MentorDashboard />} />
+            <Route path="/dashboard" element={<div>Student Dashboard</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(screen.getByRole("heading", { name: "Mentor Dashboard" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reports" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Dashboard" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Take IRT Test" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "View Skill Graph" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Roadmap" })).not.toBeInTheDocument();
   });
 });

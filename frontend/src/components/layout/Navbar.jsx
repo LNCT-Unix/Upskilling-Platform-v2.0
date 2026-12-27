@@ -15,6 +15,7 @@ export default function Navbar() {
   const navigate = useNavigate();
   const loggedIn = isAuthenticated();
   const currentUser = getCurrentUser();
+  const isMentorDashboard = location.pathname === "/mentor/dashboard";
 
   async function handleAuthClick() {
     if (loggedIn) {
@@ -28,7 +29,7 @@ export default function Navbar() {
   return (
     <header className="sticky top-0 z-50 flex shrink-0 items-center justify-between bg-white px-8 py-4 shadow-sm border-b border-slate-100">
       <div
-        onClick={() => navigate("/dashboard")}
+        onClick={() => navigate(isMentorDashboard ? "/mentor/dashboard" : "/dashboard")}
         className="flex items-center gap-3 select-none cursor-pointer"
       >
         <img
@@ -38,24 +39,26 @@ export default function Navbar() {
         />
       </div>
 
-      <nav className="flex gap-8">
-        {NAV_ITEMS.map((item) => {
-          const isActive = location.pathname === item.path;
-          return (
-            <Link
-              key={item.label}
-              to={item.path}
-              className={
-                isActive
-                  ? "border-b-2 border-violet-600 pb-1 font-semibold text-violet-600"
-                  : "pb-1 font-medium text-slate-600 hover:text-violet-600 transition-colors"
-              }
-            >
-              {item.label}
-            </Link>
-          );
-        })}
-      </nav>
+      {!isMentorDashboard && (
+        <nav className="flex gap-8">
+          {NAV_ITEMS.map((item) => {
+            const isActive = location.pathname === item.path;
+            return (
+              <Link
+                key={item.label}
+                to={item.path}
+                className={
+                  isActive
+                    ? "border-b-2 border-violet-600 pb-1 font-semibold text-violet-600"
+                    : "pb-1 font-medium text-slate-600 hover:text-violet-600 transition-colors"
+                }
+              >
+                {item.label}
+              </Link>
+            );
+          })}
+        </nav>
+      )}
 
       <div className="flex items-center gap-4">
         <Link
