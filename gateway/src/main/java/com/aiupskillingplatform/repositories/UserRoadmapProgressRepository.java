@@ -14,5 +14,7 @@ public interface UserRoadmapProgressRepository extends JpaRepository<UserRoadmap
     Optional<UserRoadmapProgress> findByUserIdAndNodeId(UUID userId, UUID nodeId);
 
     List<UserRoadmapProgress> findByUserId(UUID userId);
+
+    long countByUserIdAndStatus(UUID userId, String status);
 }
 

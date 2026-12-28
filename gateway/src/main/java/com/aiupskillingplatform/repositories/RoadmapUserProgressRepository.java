@@ -20,4 +20,6 @@ public interface RoadmapUserProgressRepository extends JpaRepository<RoadmapUser
     List<String> findCompletedTopicKeysByUserIdAndTrackId(@Param("userId") UUID userId, @Param("trackId") UUID trackId);
 
     void deleteByUserIdAndTopicKey(UUID userId, String topicKey);
+
+    long countByUserId(UUID userId);
 }

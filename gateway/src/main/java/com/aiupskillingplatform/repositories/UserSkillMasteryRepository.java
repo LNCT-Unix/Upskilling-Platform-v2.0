@@ -45,4 +45,6 @@ public interface UserSkillMasteryRepository extends JpaRepository<UserSkillMaste
 
     @Query("SELECT usm FROM UserSkillMastery usm WHERE usm.user.id = :userId AND usm.skill.id IN :skillIds")
     List<UserSkillMastery> findByUserIdAndSkillIds(@Param("userId") UUID userId, @Param("skillIds") List<UUID> skillIds);
+
+    long countByUserIdAndStatusIgnoreCaseNot(UUID userId, String status);
 }
