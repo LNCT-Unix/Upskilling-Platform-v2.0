@@ -34,11 +34,13 @@ export default function CodeVerification() {
 
   const param = decodeURIComponent(paramSlug || "");
   const looksLikeId = /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(param);
-  const skillId = state?.skillId || (looksLikeId ? param : "");
-  const skillSlug = state?.skillSlug || (looksLikeId ? "" : param);
+  const hasExplicitSkillState = Boolean(state && ("skillId" in state || "skillSlug" in state));
+  const skillId = state?.skillId || (!hasExplicitSkillState && looksLikeId ? param : "");
+  const skillSlug = state?.skillSlug || (!hasExplicitSkillState && !looksLikeId ? param : "");
   const track = state?.track || new URLSearchParams(search).get("track") || "backend-development";
-  const topic = state?.stepTitle || state?.topicOrMilestone || skillSlug || skillId;
-  const taskDescription = (state?.taskDescription || "").trim();
+  const repoUrl = (state?.repoUrl || "").trim();
+  const topic = (state?.stepTitle || state?.topicOrMilestone || skillSlug || param || skillId).slice(0, 200);
+  const taskDescription = (state?.taskDescription || "").trim().slice(0, 2000);
 
   const [sessionId, setSessionId] = useState("");
   const [questions, setQuestions] = useState([]);
@@ -111,14 +113,31 @@ export default function CodeVerification() {
     setSessionId("");
     try {
       const payload = { track, topicOrMilestone: topic };
+      if (repoUrl) payload.repoUrl = repoUrl;
       if (skillId) payload.skillId = skillId;
       if (skillSlug) payload.skillSlug = skillSlug;
       if (taskDescription) payload.taskDescription = taskDescription;
 
-      let data = await call("/github/verify/start", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      });
+      let data;
+      try {
+        data = await call("/github/verify/start", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+      } catch (startErr) {
+        const isMissingSkill =
+          /skill not found/i.test(startErr.message || "") &&
+          (payload.skillId || payload.skillSlug);
+        if (!isMissingSkill) throw startErr;
+
+        const retryPayload = { ...payload };
+        delete retryPayload.skillId;
+        delete retryPayload.skillSlug;
+        data = await call("/github/verify/start", {
+          method: "POST",
+          body: JSON.stringify(retryPayload),
+        });
+      }
       if (!data || !isActiveRun(runId)) return;
 
       const hasQuestions = Array.isArray(data.questions) && data.questions.length > 0;
@@ -154,7 +173,7 @@ export default function CodeVerification() {
         setLoading(false);
       }
     }
-  }, [call, isActiveRun, pollRequestStatus, skillId, skillSlug, taskDescription, topic, track]);
+  }, [call, isActiveRun, pollRequestStatus, repoUrl, skillId, skillSlug, taskDescription, topic, track]);
 
   useEffect(() => {
     if (startedRef.current) return;
