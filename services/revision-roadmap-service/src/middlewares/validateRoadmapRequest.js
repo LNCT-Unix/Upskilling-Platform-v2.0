@@ -1,16 +1,18 @@
+const { normalizeDifficulty } = require("../services/aiService.js");
+
 function isNonEmptyString(val) {
   return typeof val === "string" && val.trim().length > 0;
 }
 //to find userid from post , patch , get all methods , this will work for all
 function requireUserId(req, res, next) {
   const rawUserId =
-    req.query?.userId ?? req.body?.userId ?? req.headers["x-user-id"];
+      req.query?.userId ?? req.body?.userId ?? req.headers["x-user-id"];
 
   if (
-    rawUserId === undefined ||
-    rawUserId === null ||
-    (typeof rawUserId !== "string" && typeof rawUserId !== "number") ||
-    !String(rawUserId).trim()
+      rawUserId === undefined ||
+      rawUserId === null ||
+      (typeof rawUserId !== "string" && typeof rawUserId !== "number") ||
+      !String(rawUserId).trim()
   ) {
     return res.status(400).json({
       success: false,
@@ -38,10 +40,10 @@ function validateMilestoneFailedRequest(req, res, next) {
   } = req.body || {}; //handles if request body is missing
 
   if (
-    userId === undefined ||
-    userId === null ||
-    (typeof userId !== "string" && typeof userId !== "number") ||
-    !String(userId).trim()
+      userId === undefined ||
+      userId === null ||
+      (typeof userId !== "string" && typeof userId !== "number") ||
+      !String(userId).trim()
   ) {
     return res.status(400).json({
       success: false,
@@ -66,9 +68,9 @@ function validateMilestoneFailedRequest(req, res, next) {
   }
 
   if (
-    score !== undefined &&
-    score !== null &&
-    (typeof score !== "number" || !Number.isFinite(score) || score < 0)
+      score !== undefined &&
+      score !== null &&
+      (typeof score !== "number" || !Number.isFinite(score) || score < 0)
   ) {
     return res.status(400).json({
       success: false,
@@ -77,9 +79,9 @@ function validateMilestoneFailedRequest(req, res, next) {
   }
 
   if (
-    totalQuestions !== undefined &&
-    totalQuestions !== null &&
-    (typeof totalQuestions !== "number" || !Number.isFinite(totalQuestions) || totalQuestions < 1)
+      totalQuestions !== undefined &&
+      totalQuestions !== null &&
+      (typeof totalQuestions !== "number" || !Number.isFinite(totalQuestions) || totalQuestions < 1)
   ) {
     return res.status(400).json({
       success: false,
@@ -99,7 +101,72 @@ function validateMilestoneFailedRequest(req, res, next) {
   next();
 }
 
+const MAX_COUNT = 20;
+const text = (value) => (typeof value === "string" ? value.trim() : "");
+
+function reject(res, jobType, jobId, errorMessage) {
+  return res.status(400).json({
+    jobId: text(jobId) || null,
+    jobType,
+    status: "FAILED",
+    draftPayload: null,
+    errorMessage,
+  });
+}
+
+function parseCount(value, fallback) {
+  if (value === undefined || value === null) return fallback;
+  return Number.isInteger(value) && value >= 1 && value <= MAX_COUNT ? value : null;
+}
+
+function validateSkillsRequest(req, res, next) {
+  const body = req.body || {};
+  const fail = (message) => reject(res, "SKILLS", body.jobId, message);
+  const skillCount = parseCount(body.skillCount, 6);
+  const existingSkills = body.existingSkills ?? [];
+
+  if (!text(body.trackName)) return fail("trackName is required");
+  if (skillCount === null) return fail(`skillCount must be an integer from 1 to ${MAX_COUNT}`);
+  if (!Array.isArray(existingSkills)) return fail("existingSkills must be an array");
+
+  req.mentorAiInput = {
+    jobId: text(body.jobId) || null,
+    mentorId: text(body.mentorId) || null,
+    trackName: text(body.trackName),
+    trackDescription: text(body.trackDescription),
+    prompt: text(body.prompt),
+    targetLevel: normalizeDifficulty(body.targetLevel),
+    skillCount,
+    existingSkills,
+  };
+  next();
+}
+
+function validateAssessmentsRequest(req, res, next) {
+  const body = req.body || {};
+  const fail = (message) => reject(res, "ASSESSMENTS", body.jobId, message);
+  const questionCount = parseCount(body.questionCount, 5);
+
+  if (!text(body.trackName)) return fail("trackName is required");
+  if (!text(body.skillName)) return fail("skillName is required");
+  if (questionCount === null) return fail(`questionCount must be an integer from 1 to ${MAX_COUNT}`);
+
+  req.mentorAiInput = {
+    jobId: text(body.jobId) || null,
+    mentorId: text(body.mentorId) || null,
+    trackName: text(body.trackName),
+    skillName: text(body.skillName),
+    skillDescription: text(body.skillDescription),
+    difficultyLevel: normalizeDifficulty(body.difficultyLevel),
+    prompt: text(body.prompt),
+    questionCount,
+  };
+  next();
+}
+
 module.exports = {
   validateMilestoneFailedRequest,
-  requireUserId
+  requireUserId,
+  validateSkillsRequest,
+  validateAssessmentsRequest
 };
