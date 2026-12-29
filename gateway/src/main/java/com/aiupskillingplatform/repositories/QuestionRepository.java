@@ -22,6 +22,9 @@ public interface QuestionRepository extends JpaRepository<Question, UUID> {
     @Query("SELECT q FROM Question q JOIN q.skills s WHERE s.id = :skillId AND q.active = true")
     List<Question> findBySkillId(@Param("skillId") UUID skillId);
 
+    @Query("SELECT q FROM Question q JOIN q.skills s WHERE s.id = :skillId ORDER BY q.createdAt DESC")
+    List<Question> findAllBySkillId(@Param("skillId") UUID skillId);
+
     @Query("SELECT s FROM Question q JOIN q.skills s WHERE q.id = :questionId")
     List<Skill> findSkillsByQuestionId(@Param("questionId") UUID questionId);
 }

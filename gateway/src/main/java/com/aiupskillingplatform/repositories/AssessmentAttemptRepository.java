@@ -20,6 +20,8 @@ public interface AssessmentAttemptRepository extends JpaRepository<AssessmentAtt
 
     Optional<AssessmentAttempt> findTopByUserIdAndTrackIdOrderByStartedAtDesc(UUID userId, UUID trackId);
 
+    Optional<AssessmentAttempt> findTopByUserIdAndTrackIdAndStatusOrderByStartedAtDesc(UUID userId, UUID trackId, String status);
+
     Optional<AssessmentAttempt> findTopByUserIdAndTrackSlugOrderByStartedAtDesc(UUID userId, String trackSlug);
 
     Optional<AssessmentAttempt> findTopByUserIdOrderByStartedAtDesc(UUID userId);

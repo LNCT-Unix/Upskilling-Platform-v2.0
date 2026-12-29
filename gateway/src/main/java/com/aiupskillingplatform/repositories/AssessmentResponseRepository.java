@@ -22,6 +22,8 @@ public interface AssessmentResponseRepository extends JpaRepository<AssessmentRe
 
     long countByAttemptIdAndIsCorrectFalse(UUID attemptId);
 
+    long countByAttemptId(UUID attemptId);
+
     @Query("SELECT r.attempt.id AS attemptId, COUNT(r.id) AS correctCount " +
            "FROM AssessmentResponse r " +
            "WHERE r.attempt.id IN :attemptIds AND r.isCorrect = true " +

@@ -8,6 +8,7 @@ import com.aiupskillingplatform.repositories.MilestoneQuestionRepository;
 import com.aiupskillingplatform.repositories.SkillRepository;
 import com.aiupskillingplatform.repositories.UserRepository;
 import com.aiupskillingplatform.repositories.UserSkillMasteryRepository;
+import com.aiupskillingplatform.services.mentor.LearningActivityService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -25,6 +26,7 @@ public class SkillQuestionService {
     private final MilestoneQuestionRepository milestoneQuestionRepository;
     private final UserRepository userRepository;
     private final UserSkillMasteryRepository masteryRepository;
+    private final LearningActivityService learningActivityService;
 
     public List<Map<String, Object>> getSkillQuestions(String skillId) {
         Skill skill = resolveSkill(skillId);
@@ -78,6 +80,14 @@ public class SkillQuestionService {
             mastery.setUpdatedAt(Instant.now());
             masteryRepository.save(mastery);
         }
+
+        learningActivityService.recordActivity(
+                user.getId(),
+                skill.getTrack() != null ? skill.getTrack().getId() : null,
+                skill.getId(),
+                "SKILL_UNLOCK",
+                skill.getId().toString()
+        );
 
         return mastery.getStatus();
     }

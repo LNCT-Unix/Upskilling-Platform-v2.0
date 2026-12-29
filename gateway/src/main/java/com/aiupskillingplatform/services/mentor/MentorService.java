@@ -25,7 +25,6 @@ public class MentorService {
     private static final int MENTOR_KEY_RANDOM_LENGTH = 8;
     private static final int MAX_KEY_GENERATION_ATTEMPTS = 10;
     private static final String STATUS_COMPLETED = "COMPLETED";
-    private static final String STATUS_LOCKED = "LOCKED";
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
@@ -34,9 +33,6 @@ public class MentorService {
     private final UserRepository userRepository;
     private final AssessmentAttemptRepository assessmentAttemptRepository;
     private final AssessmentResponseRepository assessmentResponseRepository;
-    private final RoadmapUserProgressRepository roadmapUserProgressRepository;
-    private final UserRoadmapProgressRepository userRoadmapProgressRepository;
-    private final UserSkillMasteryRepository userSkillMasteryRepository;
 
     public record ProfileResult(MentorProfileResponse profile, boolean created) {}
 
@@ -172,61 +168,6 @@ public class MentorService {
     }
 
     @Transactional(readOnly = true)
-    public MentorStudentDetailDTO getStudentDetail(UUID studentId, Authentication authentication) {
-        User mentorUser = getAuthenticatedUser(authentication);
-        MentorProfile mentorProfile = getRequiredMentorProfile(mentorUser.getId());
-
-        MentorStudentLink link = mentorStudentLinkRepository
-                .findByMentorIdAndStudentIdWithStudent(mentorProfile.getId(), studentId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
-                        "Student is not connected to this mentor"
-                ));
-
-        User student = link.getStudent();
-        List<AssessmentAttempt> attempts =
-                assessmentAttemptRepository.findByUserIdWithTrackOrderByStartedAtDesc(studentId);
-
-        Map<UUID, Long> correctCountByAttempt = loadCorrectCounts(
-                attempts.stream().map(AssessmentAttempt::getId).toList()
-        );
-
-        List<StudentIrtAttemptDTO> attemptDTOs = attempts.stream()
-                .map(attempt -> toAttemptDTO(attempt, correctCountByAttempt.getOrDefault(attempt.getId(), 0L)))
-                .toList();
-
-        Double latestIrtScore = attemptDTOs.stream()
-                .filter(dto -> STATUS_COMPLETED.equalsIgnoreCase(dto.status()) && dto.score() != null)
-                .max(Comparator.comparing(
-                        dto -> dto.completedAt() != null ? dto.completedAt() : dto.startedAt(),
-                        Comparator.nullsFirst(Comparator.naturalOrder())
-                ))
-                .map(StudentIrtAttemptDTO::score)
-                .orElse(null);
-
-        StudentProgressSummaryDTO progressSummary = new StudentProgressSummaryDTO(
-                roadmapUserProgressRepository.countByUserId(studentId),
-                userRoadmapProgressRepository.countByUserIdAndStatus(studentId, STATUS_COMPLETED),
-                userSkillMasteryRepository.countByUserIdAndStatusIgnoreCaseNot(studentId, STATUS_LOCKED)
-        );
-
-        return new MentorStudentDetailDTO(
-                student.getId(),
-                student.getFullName(),
-                student.getEmail(),
-                student.getUsername(),
-                student.getProfilePictureUrl(),
-                student.getBio(),
-                student.getStatus() != null ? student.getStatus().name() : null,
-                link.getStatus(),
-                link.getLinkedAt(),
-                latestIrtScore,
-                attemptDTOs,
-                progressSummary
-        );
-    }
-
-    @Transactional(readOnly = true)
     public MentorDashboardResponse getDashboard(Authentication authentication) {
         User mentorUser = getAuthenticatedUser(authentication);
         MentorProfile mentorProfile = getRequiredMentorProfile(mentorUser.getId());
@@ -287,6 +228,7 @@ public class MentorService {
         }
 
         Map<UUID, Long> correctCountByAttempt = loadCorrectCounts(
+                assessmentResponseRepository,
                 completedAttempts.stream().map(AssessmentAttempt::getId).toList()
         );
 
@@ -312,7 +254,10 @@ public class MentorService {
         return new StudentIrtStats(latestScoreByStudent, completedCountByStudent);
     }
 
-    private Map<UUID, Long> loadCorrectCounts(Collection<UUID> attemptIds) {
+    static Map<UUID, Long> loadCorrectCounts(
+            AssessmentResponseRepository assessmentResponseRepository,
+            Collection<UUID> attemptIds
+    ) {
         if (attemptIds.isEmpty()) {
             return Map.of();
         }
@@ -326,33 +271,14 @@ public class MentorService {
         return map;
     }
 
-    private StudentIrtAttemptDTO toAttemptDTO(AssessmentAttempt attempt, long correctCount) {
-        Double score = STATUS_COMPLETED.equalsIgnoreCase(attempt.getStatus())
-                ? calculateScore(attempt.getTotalQuestions(), correctCount)
-                : null;
-
-        return new StudentIrtAttemptDTO(
-                attempt.getId(),
-                attempt.getTrack().getId(),
-                attempt.getTrack().getName(),
-                attempt.getStatus(),
-                attempt.getTotalQuestions(),
-                attempt.getAnsweredQuestions(),
-                correctCount,
-                score,
-                attempt.getStartedAt(),
-                attempt.getCompletedAt()
-        );
-    }
-
-    private Double calculateScore(Integer totalQuestions, long correctCount) {
+    static Double calculateScore(Integer totalQuestions, long correctCount) {
         if (totalQuestions == null || totalQuestions <= 0) {
             return null;
         }
         return roundTwoDecimals((correctCount * 100.0) / totalQuestions);
     }
 
-    private double roundTwoDecimals(double value) {
+    static double roundTwoDecimals(double value) {
         return Math.round(value * 100.0) / 100.0;
     }
 

@@ -64,6 +64,47 @@ public class SkillGraphCacheService {
         return edges;
     }
 
+    public static Map<UUID, List<UUID>> buildPrerequisitesMap(List<SkillGraphEdgeDTO> edges) {
+        Map<UUID, List<UUID>> prereqsBySkill = new HashMap<>();
+        if (edges == null) {
+            return prereqsBySkill;
+        }
+        for (SkillGraphEdgeDTO edge : edges) {
+            prereqsBySkill
+                    .computeIfAbsent(edge.dependentSkillId(), k -> new ArrayList<>())
+                    .add(edge.prerequisiteSkillId());
+        }
+        return prereqsBySkill;
+    }
+
+    public static String resolveEffectiveStatus(
+            UUID skillId,
+            Map<UUID, com.aiupskillingplatform.entities.UserSkillMastery> masteryMap,
+            Map<UUID, List<UUID>> prereqsBySkill
+    ) {
+        com.aiupskillingplatform.entities.UserSkillMastery mastery = masteryMap.get(skillId);
+        if (mastery != null && mastery.getStatus() != null) {
+            String stored = mastery.getStatus().trim().toUpperCase(Locale.ROOT);
+            if ("MASTERED".equals(stored) || "UNLOCKED".equals(stored)) {
+                return mastery.getStatus();
+            }
+        }
+
+        List<UUID> prereqs = prereqsBySkill.get(skillId);
+        if (prereqs == null || prereqs.isEmpty()) {
+            return "UNLOCKED";
+        }
+
+        for (UUID prereqId : prereqs) {
+            com.aiupskillingplatform.entities.UserSkillMastery prereqMastery = masteryMap.get(prereqId);
+            if (prereqMastery == null || prereqMastery.getStatus() == null
+                    || !"MASTERED".equalsIgnoreCase(prereqMastery.getStatus().trim())) {
+                return "LOCKED";
+            }
+        }
+        return "UNLOCKED";
+    }
+
     public void evictTrack(UUID trackId) {
         Runnable evict = () -> {
             for (String name : TRACK_GRAPH_CACHES) {

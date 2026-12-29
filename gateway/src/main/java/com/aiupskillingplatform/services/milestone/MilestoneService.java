@@ -3,6 +3,7 @@ package com.aiupskillingplatform.services.milestone;
 import com.aiupskillingplatform.dto.milestone.*;
 import com.aiupskillingplatform.entities.*;
 import com.aiupskillingplatform.repositories.*;
+import com.aiupskillingplatform.services.mentor.LearningActivityService;
 import com.aiupskillingplatform.services.roadmap.RevisionRoadmapsService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -35,6 +36,7 @@ public class MilestoneService {
     private final UserSkillMasteryRepository masteryRepository;
     private final UserRepository userRepository;
     private final RevisionRoadmapsService revisionRoadmapsService;
+    private final LearningActivityService learningActivityService;
 
     // API 1: Start (or resume) a milestone attempt for a skill.
     @Transactional
@@ -107,6 +109,14 @@ public class MilestoneService {
         maq.setSelectedAnswer(answer);
         attemptQuestionRepository.save(maq);
 
+        learningActivityService.recordActivity(
+                attempt.getUser().getId(),
+                attempt.getSkill() != null && attempt.getSkill().getTrack() != null ? attempt.getSkill().getTrack().getId() : null,
+                attempt.getSkill() != null ? attempt.getSkill().getId() : null,
+                "MILESTONE_ANSWER",
+                questionId.toString()
+        );
+
         return SaveAnswerResponse.builder()
                 .attemptId(attempt.getId().toString())
                 .questionId(questionId.toString())
@@ -134,6 +144,14 @@ public class MilestoneService {
         attempt.setScore(correctCount);
         attempt.setCompletedAt(Instant.now());
         attemptRepository.save(attempt);
+
+        learningActivityService.recordActivity(
+                user.getId(),
+                attempt.getSkill() != null && attempt.getSkill().getTrack() != null ? attempt.getSkill().getTrack().getId() : null,
+                attempt.getSkill() != null ? attempt.getSkill().getId() : null,
+                "MILESTONE_SUBMIT",
+                attempt.getId().toString()
+        );
 
         if (passed) {
             updateSkillMasteryOnPass(user, attempt.getSkill(), correctCount, total);

@@ -10,7 +10,6 @@ import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.http.HttpStatus;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -29,13 +28,18 @@ public class SkillGraphService {
     private final TrackRepository trackRepository;
     private final UserRepository userRepository;
     private final UserSkillMasteryRepository masteryRepository;
+    private final MentorStudentLinkRepository mentorStudentLinkRepository;
+    private final StudentTrackEnrollmentRepository enrollmentRepository;
     private final SkillGraphCacheService graphCache;
 
-    // Static graph for public endpoint
-    @Cacheable(value = SkillGraphCacheService.STATIC_SKILL_GRAPH_CACHE, key = "#trackId", unless = "#result == null")
+    // Static graph (public for global tracks; restricted to owner mentor or connected students for mentor tracks)
     public SkillGraphResponseDTO getSkillGraph(UUID trackId) {
+        return getSkillGraph(trackId, null);
+    }
 
-        validateTrack(trackId);
+    public SkillGraphResponseDTO getSkillGraph(UUID trackId, Authentication authentication) {
+
+        validateTrackAccess(trackId, authentication);
 
         return new SkillGraphResponseDTO(
                 trackId,
@@ -50,26 +54,8 @@ public class SkillGraphService {
             Authentication authentication
     ) {
 
-        validateTrack(trackId);
-
-        if (authentication == null
-                || !authentication.isAuthenticated()
-                || authentication instanceof AnonymousAuthenticationToken) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED,
-                    "Authentication required"
-            );
-        }
-
-        // Resolve currently logged-in user
-        User user = userRepository.findByEmail(authentication.getName())
-                .orElseThrow(() ->
-                        new ResponseStatusException(
-                                HttpStatus.UNAUTHORIZED,
-                                "User not found"
-                        )
-                );
+        User user = resolveAuthenticatedUser(authentication);
+        validateTrackAccess(trackId, user);
 
         // Static, cached parts: topological node order and edges
         List<SkillGraphNodeDTO> staticNodes = graphCache.getTopologicalNodes(trackId);
@@ -92,14 +78,14 @@ public class SkillGraphService {
             );
         }
 
-        // Overlay per-user mastery (never cached) on the cached static nodes
+        Map<UUID, List<UUID>> prereqsBySkill = SkillGraphCacheService.buildPrerequisitesMap(edges);
+
+        // Overlay per-user mastery & read-time DAG unlock status (never cached, never mutates DB)
         List<SkillGraphNodeDTO> nodes = new ArrayList<>(staticNodes.size());
         for (SkillGraphNodeDTO node : staticNodes) {
             UserSkillMastery mastery = masteryMap.get(node.id());
-            String status = mastery != null && mastery.getStatus() != null
-                    ? mastery.getStatus()
-                    : "LOCKED";
-            Double masteryScore = mastery != null ? mastery.getMasteryScore() : 0.0;
+            String status = SkillGraphCacheService.resolveEffectiveStatus(node.id(), masteryMap, prereqsBySkill);
+            Double masteryScore = mastery != null && mastery.getMasteryScore() != null ? mastery.getMasteryScore() : 0.0;
 
             nodes.add(new SkillGraphNodeDTO(
                     node.id(),
@@ -174,19 +160,78 @@ public class SkillGraphService {
         return false;
     }
 
-    private void validateTrack(UUID trackId) {
+    private User resolveAuthenticatedUser(Authentication authentication) {
+        if (authentication == null
+                || !authentication.isAuthenticated()
+                || authentication instanceof AnonymousAuthenticationToken) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
+        return userRepository.findByEmail(authentication.getName())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
+    }
 
-        if (!trackRepository.existsById(trackId)) {
-            throw new EntityNotFoundException(
-                    "Track not found: " + trackId
+    private void validateTrackAccess(UUID trackId, Authentication authentication) {
+        Track track = trackRepository.findById(trackId)
+                .orElseThrow(() -> new EntityNotFoundException("Track not found: " + trackId));
+
+        if (track.getMentor() == null) {
+            if (!track.isActive() || !Track.STATUS_PUBLISHED.equalsIgnoreCase(track.getStatus())) {
+                throw new EntityNotFoundException("Track is inactive: " + trackId);
+            }
+            return;
+        }
+
+        User user = resolveAuthenticatedUser(authentication);
+        validateMentorTrackAccess(track, user);
+    }
+
+    private void validateTrackAccess(UUID trackId, User user) {
+        Track track = trackRepository.findById(trackId)
+                .orElseThrow(() -> new EntityNotFoundException("Track not found: " + trackId));
+
+        if (track.getMentor() == null) {
+            if (!track.isActive() || !Track.STATUS_PUBLISHED.equalsIgnoreCase(track.getStatus())) {
+                throw new EntityNotFoundException("Track is inactive: " + trackId);
+            }
+            return;
+        }
+
+        validateMentorTrackAccess(track, user);
+    }
+
+    private void validateMentorTrackAccess(Track track, User user) {
+        boolean isOwner = track.getMentor().getUser() != null
+                && track.getMentor().getUser().getId().equals(user.getId());
+        if (isOwner) {
+            return;
+        }
+
+        if (!track.isActive() || !Track.STATUS_PUBLISHED.equalsIgnoreCase(track.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Track is not published");
+        }
+
+        boolean linked = mentorStudentLinkRepository
+                .findByMentorIdAndStudentId(track.getMentor().getId(), user.getId())
+                .map(link -> MentorStudentLink.STATUS_ACTIVE.equalsIgnoreCase(link.getStatus()))
+                .orElse(false);
+
+        if (!linked) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "You must be actively connected to this mentor to access this track"
             );
         }
 
-        trackRepository.findByIdAndActiveTrue(trackId)
-                .orElseThrow(() ->
-                        new EntityNotFoundException(
-                                "Track is inactive: " + trackId
-                        )
-                );
+        boolean enrolled = enrollmentRepository
+                .findByStudentIdAndTrackId(user.getId(), track.getId())
+                .map(e -> StudentTrackEnrollment.STATUS_ACTIVE.equalsIgnoreCase(e.getStatus()))
+                .orElse(false);
+
+        if (!enrolled) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "You must be actively enrolled in this track to access this track"
+            );
+        }
     }
 }

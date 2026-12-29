@@ -275,25 +275,6 @@ class MentorServiceTest {
         assertEquals(1, dashboard.studentsNotAttemptedIrt());
     }
 
-    @Test
-    @DisplayName("getStudentDetail throws 404 when student is not linked to mentor")
-    void getStudentDetail_NotLinked_ThrowsNotFound() {
-        User mentorUser = user("mentor@example.com", "Mentor One", Role.MENTOR);
-        MentorProfile mentorProfile = profile(mentorUser, "MNT-ABCD2345", true);
-        UUID otherStudentId = UUID.randomUUID();
-
-        when(userRepository.findByEmail("mentor@example.com")).thenReturn(Optional.of(mentorUser));
-        when(mentorProfileRepository.findByUserId(mentorUser.getId())).thenReturn(Optional.of(mentorProfile));
-        when(mentorStudentLinkRepository.findByMentorIdAndStudentIdWithStudent(mentorProfile.getId(), otherStudentId))
-                .thenReturn(Optional.empty());
-
-        ResponseStatusException ex = assertThrows(
-                ResponseStatusException.class,
-                () -> mentorService.getStudentDetail(otherStudentId, auth("mentor@example.com", "ROLE_MENTOR"))
-        );
-        assertEquals(HttpStatus.NOT_FOUND, ex.getStatusCode());
-    }
-
     private Authentication auth(String email, String role) {
         return new UsernamePasswordAuthenticationToken(email, null, List.of(new SimpleGrantedAuthority(role)));
     }

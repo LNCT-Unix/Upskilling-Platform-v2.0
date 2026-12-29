@@ -10,7 +10,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -18,14 +17,12 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -124,20 +121,6 @@ class MentorControllerTest {
                 .andExpect(jsonPath("$[0].studentId").value(studentId.toString()))
                 .andExpect(jsonPath("$[0].status").value("REVOKED"))
                 .andExpect(jsonPath("$[0].latestIrtScore").value(75.0));
-    }
-
-    @Test
-    @DisplayName("GET /api/mentor/students/{studentId} returns 404 when not connected")
-    void getStudentDetail_NotFound() throws Exception {
-        UUID studentId = UUID.randomUUID();
-        when(mentorService.getStudentDetail(eq(studentId), any(Authentication.class)))
-                .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "Student is not connected to this mentor"));
-
-        mockMvc.perform(get("/api/mentor/students/{studentId}", studentId)
-                        .principal(auth("mentor@example.com", "ROLE_MENTOR")))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.status").value(404))
-                .andExpect(jsonPath("$.message").value("Student is not connected to this mentor"));
     }
 
     @Test

@@ -10,7 +10,6 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/mentor")
@@ -43,14 +42,6 @@ public class MentorController {
     @GetMapping("/students")
     public ResponseEntity<List<MentorStudentSummaryDTO>> getStudents(Authentication authentication) {
         return ResponseEntity.ok(mentorService.getStudents(authentication));
-    }
-
-    @GetMapping("/students/{studentId}")
-    public ResponseEntity<MentorStudentDetailDTO> getStudentDetail(
-            @PathVariable UUID studentId,
-            Authentication authentication
-    ) {
-        return ResponseEntity.ok(mentorService.getStudentDetail(studentId, authentication));
     }
 
     @GetMapping("/dashboard")

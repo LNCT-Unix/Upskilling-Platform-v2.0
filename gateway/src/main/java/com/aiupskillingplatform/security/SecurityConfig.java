@@ -134,7 +134,7 @@ public class SecurityConfig {
                                                                 "/api/auth/register",
                                                                 "/api/auth/mentor/login",
                                                                 "/api/auth/mentor/register")
-                                                .ignoringRequestMatchers(this::isPureBearerTokenRequest))
+                                                .ignoringRequestMatchers(this::isCookieLessRequest))
 
                                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
 
@@ -218,11 +218,8 @@ public class SecurityConfig {
                 return http.build();
         }
 
-        private boolean isPureBearerTokenRequest(HttpServletRequest request) {
-                String authHeader = request.getHeader("Authorization");
-                return authHeader != null
-                                && authHeader.startsWith("Bearer ")
-                                && !hasAuthCookie(request);
+        private boolean isCookieLessRequest(HttpServletRequest request) {
+                return !hasAuthCookie(request);
         }
 
         private boolean hasAuthCookie(HttpServletRequest request) {

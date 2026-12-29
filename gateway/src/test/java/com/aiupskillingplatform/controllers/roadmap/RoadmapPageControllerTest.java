@@ -55,7 +55,7 @@ class RoadmapPageControllerTest {
                 new TopicQuestionResponseDTO("2-0", "Arithmetic Operators", q2Id, 2, "Write a calculator expression.")
         );
 
-        when(roadmapPageService.getTopicQuestions(null)).thenReturn(questions);
+        when(roadmapPageService.getTopicQuestions(null, null)).thenReturn(questions);
 
         mockMvc.perform(get("/api/roadmap/questions")
                         .accept(MediaType.APPLICATION_JSON))
@@ -70,7 +70,7 @@ class RoadmapPageControllerTest {
                 .andExpect(jsonPath("$[1].topicId").value("2-0"))
                 .andExpect(jsonPath("$[1].questionNumber").value(2));
 
-        verify(roadmapPageService).getTopicQuestions(null);
+        verify(roadmapPageService).getTopicQuestions(null, null);
     }
 
     @Test
@@ -81,7 +81,7 @@ class RoadmapPageControllerTest {
                 new TopicQuestionResponseDTO("1-0", "Primitive Data Types", q1Id, 1, "Create a student record.")
         );
 
-        when(roadmapPageService.getTopicQuestions("backend-development")).thenReturn(questions);
+        when(roadmapPageService.getTopicQuestions("backend-development", null)).thenReturn(questions);
 
         mockMvc.perform(get("/api/roadmap/questions")
                         .param("track", "backend-development")
@@ -90,13 +90,13 @@ class RoadmapPageControllerTest {
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].topicId").value("1-0"));
 
-        verify(roadmapPageService).getTopicQuestions("backend-development");
+        verify(roadmapPageService).getTopicQuestions("backend-development", null);
     }
 
     @Test
     @DisplayName("GET /api/roadmap/questions?track=unknown - Returns 404 when track does not exist")
     void getTopicQuestions_TrackNotFound_ReturnsNotFound() throws Exception {
-        when(roadmapPageService.getTopicQuestions("unknown"))
+        when(roadmapPageService.getTopicQuestions("unknown", null))
                 .thenThrow(new EntityNotFoundException("Track not found: unknown"));
 
         mockMvc.perform(get("/api/roadmap/questions")

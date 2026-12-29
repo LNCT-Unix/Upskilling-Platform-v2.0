@@ -15,6 +15,9 @@ public class KafkaTopicConfig {
     public static final String TOPIC_GITHUB_VERIFICATION_QUESTIONS_GENERATED = "github.verification.questions.generated";
     public static final String TOPIC_GITHUB_VERIFICATION_SUBMISSION_REQUESTED = "github.verification.submission.requested";
     public static final String TOPIC_GITHUB_VERIFICATION_COMPLETED = "github.verification.completed";
+    public static final String TOPIC_MENTOR_AI_REQUESTED = "mentor.ai.requested";
+    public static final String TOPIC_MENTOR_AI_COMPLETED = "mentor.ai.completed";
+    public static final String TOPIC_MENTOR_AI_DLT = "mentor.ai.requested.dlt";
 
     @Bean
     public NewTopic roadmapRevisionRequestedTopic() {
@@ -67,6 +70,30 @@ public class KafkaTopicConfig {
     @Bean
     public NewTopic githubVerificationCompletedTopic() {
         return TopicBuilder.name(TOPIC_GITHUB_VERIFICATION_COMPLETED)
+                .partitions(3)
+                .replicas(1)
+                .build();
+    }
+
+    @Bean
+    public NewTopic mentorAiRequestedTopic() {
+        return TopicBuilder.name(TOPIC_MENTOR_AI_REQUESTED)
+                .partitions(3)
+                .replicas(1)
+                .build();
+    }
+
+    @Bean
+    public NewTopic mentorAiCompletedTopic() {
+        return TopicBuilder.name(TOPIC_MENTOR_AI_COMPLETED)
+                .partitions(3)
+                .replicas(1)
+                .build();
+    }
+
+    @Bean
+    public NewTopic mentorAiDltTopic() {
+        return TopicBuilder.name(TOPIC_MENTOR_AI_DLT)
                 .partitions(3)
                 .replicas(1)
                 .build();

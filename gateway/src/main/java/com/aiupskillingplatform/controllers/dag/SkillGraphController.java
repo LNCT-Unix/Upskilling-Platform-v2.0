@@ -19,10 +19,11 @@ public class SkillGraphController {
     // Static graph
     @GetMapping("/api/tracks/{trackId}/graph")
     public ResponseEntity<SkillGraphResponseDTO> getStaticGraph(
-            @PathVariable UUID trackId
+            @PathVariable UUID trackId,
+            Authentication authentication
     ) {
         return ResponseEntity.ok(
-                skillGraphService.getSkillGraph(trackId)
+                skillGraphService.getSkillGraph(trackId, authentication)
         );
     }
 

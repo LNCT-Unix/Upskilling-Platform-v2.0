@@ -1,5 +1,6 @@
 package com.aiupskillingplatform.dto.mentor;
 
+import java.time.Instant;
 import java.util.UUID;
 
 public record TrackResponse(
@@ -7,5 +8,9 @@ public record TrackResponse(
         String name,
         String slug,
         String description,
-        boolean active
+        boolean active,
+        UUID mentorId,
+        String status,
+        boolean validated,
+        Instant lastValidatedAt
 ) {}

@@ -87,7 +87,7 @@ class RoadmapPageServiceTest {
         UUID q22Id = UUID.randomUUID();
         UUID q23Id = UUID.randomUUID();
 
-        when(trackRepository.findBySlugAndActiveTrue("backend-development")).thenReturn(Optional.of(track));
+        when(trackRepository.findBySlug("backend-development")).thenReturn(Optional.of(track));
         when(topicRepository.findByTrackIdOrderByOrderAsc(trackId)).thenReturn(List.of(topic1, topic2, topic3));
         when(codingQuestionRepository.findTopicQuestionsByTopicIdIn(List.of("1-0", "22-0", "99-0")))
                 .thenReturn(List.of(
@@ -140,7 +140,7 @@ class RoadmapPageServiceTest {
     @Test
     @DisplayName("getTopicQuestions throws EntityNotFoundException when track does not exist")
     void getTopicQuestions_TrackNotFound_Throws() {
-        when(trackRepository.findBySlugAndActiveTrue("missing")).thenReturn(Optional.empty());
+        when(trackRepository.findBySlug("missing")).thenReturn(Optional.empty());
 
         assertThrows(EntityNotFoundException.class, () -> roadmapPageService.getTopicQuestions("missing"));
         verifyNoInteractions(topicRepository, codingQuestionRepository);
