@@ -22,6 +22,7 @@ const Profile = lazy(() => import('./components/profile/profile'));
 const Roadmap = lazy(() => import('./components/roadmap/roadmap'));
 const MilestoneAssessment = lazy(() => import('./components/assessment/MilestoneAssessment'));
 const GitHubAssessment = lazy(() => import('./components/github/GithubAssessment'));
+const MajorProject = lazy(() => import('./components/majorproject/MajorProject'));
 
 // Coding workspace
 const CodingWorkspace = lazy(() => import('./components/coding/CodingWorkspace'));
@@ -76,6 +77,7 @@ function App() {
             {/* Temporary local preview route for GitHub Repository UI without login or GitHub auth */}
             <Route path="/github/repo-preview" element={<Profile repoPreview />} />
             <Route path="/roadmap" element={<Roadmap />} />
+            <Route path="/major-project" element={<MajorProject />} />
             <Route path="/github-assessment" element={<GitHubAssessment />} />
             <Route path="/github-assessment/:skillSlug" element={<GitHubAssessment />} />
             <Route path="/MilestoneAssessment" element={<MilestoneAssessment />} />
