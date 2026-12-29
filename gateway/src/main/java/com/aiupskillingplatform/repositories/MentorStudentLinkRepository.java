@@ -25,4 +25,7 @@ public interface MentorStudentLinkRepository extends JpaRepository<MentorStudent
             @Param("mentorId") UUID mentorId,
             @Param("studentId") UUID studentId
     );
+
+    @Query("SELECT l.mentor.id FROM MentorStudentLink l WHERE l.student.id = :studentId AND l.status = :status")
+    List<UUID> findMentorIdsByStudentIdAndStatus(@Param("studentId") UUID studentId, @Param("status") String status);
 }

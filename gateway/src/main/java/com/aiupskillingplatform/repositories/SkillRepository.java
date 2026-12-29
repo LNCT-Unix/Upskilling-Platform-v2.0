@@ -27,6 +27,8 @@ public interface SkillRepository extends JpaRepository<Skill, UUID> {
 
     List<Skill> findByTrackIdAndActiveTrueOrderBySortOrderAsc(UUID trackId);
 
+    List<Skill> findByTrackIdInAndActiveTrueOrderBySortOrderAsc(java.util.Collection<UUID> trackIds);
+
     List<Skill> findByTrackAndActiveTrue(Track track);
 
     List<Skill> findByCategoryIdAndActiveTrue(UUID categoryId);
