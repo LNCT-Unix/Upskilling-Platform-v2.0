@@ -264,26 +264,6 @@ export default function MilestoneAssessment() {
                   >
                     Coding Questions →
                   </button>
-                  <button
-                      onClick={() =>
-                          navigate(
-                              `/coding-verify/${encodeURIComponent(location.state?.skillSlug || location.state?.skillId || skillId)}`,
-                              {
-                                state: {
-                                  stepId: location.state?.stepId,
-                                  stepTitle: location.state?.stepTitle,
-                                  track: location.state?.track,
-                                  skillId: location.state?.skillId || "",
-                                  skillSlug: location.state?.skillSlug || "",
-                                  topics: location.state?.topics || [],
-                                },
-                              }
-                          )
-                      }
-                      className="px-6 py-2.5 rounded-full bg-slate-800 hover:bg-slate-900 text-white font-semibold text-sm cursor-pointer"
-                  >
-                    Take Test →
-                  </button>
                 </div>
               </div>
           )}
