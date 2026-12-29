@@ -1,17 +1,20 @@
 
 import { useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useLocation, useNavigate, Link } from "react-router-dom";
 import { API_BASE_URL, getBackendOrigin } from "../../api/config";
 import { setAuthSession } from "../../api/auth";
 
 function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [needsVerification, setNeedsVerification] = useState(false);
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
+  const infoMessage = location.state?.message || "";
 
   // Remove trailing slash from API URL
   const API_ROOT = API_BASE_URL.replace(/\/+$/, "");
@@ -20,6 +23,7 @@ function Login() {
   async function handleLogin(e) {
     e.preventDefault();
     setError("");
+    setNeedsVerification(false);
     setLoading(true);
 
     try {
@@ -39,7 +43,11 @@ function Login() {
           res.status >= 500
             ? "Authentication server error. Please check that the backend is running."
             : "Invalid credentials. Please try again.";
-        setError(data.message || fallbackError);
+        const message = data.message || fallbackError;
+        setError(message);
+        if (res.status === 403 && message.toLowerCase().includes("not verified")) {
+          setNeedsVerification(true);
+        }
         return;
       }
 
@@ -108,6 +116,10 @@ function Login() {
                 Welcome back! Enter your details.
               </p>
 
+              {infoMessage && (
+                <p className="text-sm text-emerald-600 mb-4">{infoMessage}</p>
+              )}
+
               <input
                 type="email"
                 placeholder="Email"
@@ -123,13 +135,36 @@ function Login() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
-                className="w-full px-3 py-3 mb-4 border border-gray-200 rounded-md text-sm outline-none focus:border-purple-500"
+                className="w-full px-3 py-3 mb-2 border border-gray-200 rounded-md text-sm outline-none focus:border-purple-500"
               />
 
+              <div className="flex justify-end mb-4">
+                <Link
+                  to="/forgot-password"
+                  state={{ email: email.trim(), loginPath: "/login" }}
+                  className="text-xs text-purple-600 hover:text-purple-700 underline"
+                >
+                  Forgot password?
+                </Link>
+              </div>
+
               {error && (
-                <p className="text-sm text-red-500 mb-4">
-                  {error}
-                </p>
+                <div className="mb-4">
+                  <p className="text-sm text-red-500">{error}</p>
+                  {needsVerification && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate("/verify-email", {
+                          state: { email: email.trim(), role: "USER" },
+                        })
+                      }
+                      className="mt-2 text-sm font-medium text-purple-600 hover:text-purple-700 underline cursor-pointer"
+                    >
+                      Verify Email
+                    </button>
+                  )}
+                </div>
               )}
 
               <button

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { API_BASE_URL } from "../../api/config";
 
 const INPUT_CLASS =
@@ -7,17 +7,23 @@ const INPUT_CLASS =
 
 export default function MentorLogin() {
   const navigate = useNavigate();
-  const [email, setEmail] = useState("");
+  const location = useLocation();
+  const [email, setEmail] = useState(
+    typeof location.state?.email === "string" ? location.state.email : ""
+  );
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [needsVerification, setNeedsVerification] = useState(false);
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
+  const infoMessage = location.state?.message || "";
 
   const apiRoot = API_BASE_URL.replace(/\/+$/, "");
 
   async function handleLogin(e) {
     e.preventDefault();
     setError("");
+    setNeedsVerification(false);
 
     const trimmedEmail = email.trim();
     if (!trimmedEmail || !password) {
@@ -40,7 +46,11 @@ export default function MentorLogin() {
           res.status >= 500
             ? "Authentication server error. Please check that the backend is running."
             : "Invalid credentials. Please try again.";
-        setError(data.message || fallback);
+        const message = data.message || fallback;
+        setError(message);
+        if (res.status === 403 && message.toLowerCase().includes("not verified")) {
+          setNeedsVerification(true);
+        }
         return;
       }
 
@@ -53,7 +63,7 @@ export default function MentorLogin() {
       localStorage.setItem("mentor_user", JSON.stringify(mentor));
       setSuccess(true);
     } catch {
-      setError("Something went wrong. Please check your network and try again.");
+      setError("Unable to reach the server. Please check your network connection and try again.");
     } finally {
       setLoading(false);
     }
@@ -79,6 +89,15 @@ export default function MentorLogin() {
             <h1 className="text-2xl font-semibold tracking-tight">Mentor Login</h1>
             <p className="text-sm text-gray-500 mt-2 mb-6">Welcome back! Enter your mentor details.</p>
 
+            {infoMessage && (
+              <div
+                role="status"
+                className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700"
+              >
+                {infoMessage}
+              </div>
+            )}
+
             <input
               type="email"
               placeholder="Email address"
@@ -93,10 +112,40 @@ export default function MentorLogin() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              className={INPUT_CLASS}
+              className="w-full px-3 py-3 mb-2 border border-gray-200 rounded-md text-sm outline-none focus:border-purple-500 transition-colors"
             />
 
-            {error && <p className="text-sm text-red-500 mb-4">{error}</p>}
+            <div className="flex justify-end mb-4">
+              <Link
+                to="/forgot-password"
+                state={{ email: email.trim(), loginPath: "/mentor/login" }}
+                className="text-xs text-purple-600 hover:text-purple-700 underline"
+              >
+                Forgot password?
+              </Link>
+            </div>
+
+            {error && (
+              <div
+                role="alert"
+                className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+              >
+                <p>{error}</p>
+                {needsVerification && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate("/verify-email", {
+                        state: { email: email.trim(), role: "MENTOR" },
+                      })
+                    }
+                    className="mt-2 text-sm font-medium text-purple-700 hover:text-purple-800 underline cursor-pointer"
+                  >
+                    Verify Email
+                  </button>
+                )}
+              </div>
+            )}
 
             <button
               type="submit"

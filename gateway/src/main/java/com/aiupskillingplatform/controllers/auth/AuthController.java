@@ -1,10 +1,15 @@
 package com.aiupskillingplatform.controllers.auth;
 
 import com.aiupskillingplatform.dto.auth.AuthResponse;
+import com.aiupskillingplatform.dto.auth.ForgotPasswordRequest;
 import com.aiupskillingplatform.dto.auth.LoginRequest;
 import com.aiupskillingplatform.dto.auth.RegisterRequest;
+import com.aiupskillingplatform.dto.auth.RegisterResponse;
+import com.aiupskillingplatform.dto.auth.ResendVerificationRequest;
+import com.aiupskillingplatform.dto.auth.ResetPasswordRequest;
 import com.aiupskillingplatform.dto.auth.SessionResponse;
 import com.aiupskillingplatform.dto.auth.UserResponse;
+import com.aiupskillingplatform.dto.auth.VerifyEmailRequest;
 import com.aiupskillingplatform.entities.User;
 import com.aiupskillingplatform.enums.UserStatus;
 import com.aiupskillingplatform.repositories.UserRepository;
@@ -87,7 +92,8 @@ public class AuthController {
                 user.getEmail(),
                 user.getFullName(),
                 user.getUsername(),
-                user.getRole()
+                user.getRole(),
+                user.getEffectiveRoles()
         );
     }
 
@@ -97,10 +103,10 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<UserResponse> register(
+    public ResponseEntity<RegisterResponse> register(
             @Valid @RequestBody RegisterRequest request
     ) {
-        UserResponse response = authService.register(request);
+        RegisterResponse response = authService.register(request);
 
         return ResponseEntity
                 .status(HttpStatus.CREATED)
@@ -108,14 +114,60 @@ public class AuthController {
     }
 
     @PostMapping("/mentor/register")
-    public ResponseEntity<UserResponse> registerMentor(
+    public ResponseEntity<RegisterResponse> registerMentor(
             @Valid @RequestBody RegisterRequest request
     ) {
-        UserResponse response = authService.registerMentor(request);
+        RegisterResponse response = authService.registerMentor(request);
 
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(response);
+    }
+
+    @PostMapping("/verify-email")
+    public ResponseEntity<UserResponse> verifyEmail(
+            @Valid @RequestBody VerifyEmailRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        AuthResponse response = authService.verifyEmail(
+                request,
+                extractUserAgent(httpRequest),
+                extractClientIp(httpRequest)
+        );
+        return buildLoginResponse(response);
+    }
+
+    @PostMapping("/resend-verification")
+    public ResponseEntity<Map<String, String>> resendVerification(
+            @Valid @RequestBody ResendVerificationRequest request
+    ) {
+        authService.resendVerificationOtp(request.email());
+        return ResponseEntity.ok(Map.of(
+                "message", "If an unverified account exists for this email, a verification code has been sent."
+        ));
+    }
+
+    @PostMapping("/password/forgot")
+    public ResponseEntity<Map<String, String>> forgotPassword(
+            @Valid @RequestBody ForgotPasswordRequest request
+    ) {
+        authService.requestPasswordReset(request.email());
+        return ResponseEntity.ok(Map.of(
+                "message", "If an eligible account exists for this email, a password reset code has been sent."
+        ));
+    }
+
+    @PostMapping("/password/reset")
+    public ResponseEntity<Map<String, String>> resetPassword(
+            @Valid @RequestBody ResetPasswordRequest request
+    ) {
+        authService.resetPassword(request);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, buildAccessCookie("", 0).toString())
+                .header(HttpHeaders.SET_COOKIE, buildRefreshCookie("", 0).toString())
+                .body(Map.of(
+                        "message", "Password has been reset successfully."
+                ));
     }
 
     @PostMapping("/login")

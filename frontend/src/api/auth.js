@@ -6,7 +6,13 @@ const USER_KEY = "user";
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS", "TRACE"]);
 const NO_REFRESH_PATHS = [
   "/auth/login",
+  "/auth/mentor/login",
   "/auth/register",
+  "/auth/mentor/register",
+  "/auth/verify-email",
+  "/auth/resend-verification",
+  "/auth/password/forgot",
+  "/auth/password/reset",
   "/auth/refresh",
   "/auth/logout",
   "/auth/oauth2/exchange",

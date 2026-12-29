@@ -1,5 +1,6 @@
 package com.aiupskillingplatform.security;
 
+import com.aiupskillingplatform.enums.Role;
 import com.aiupskillingplatform.enums.UserStatus;
 import com.aiupskillingplatform.services.auth.JwtService;
 import com.aiupskillingplatform.services.auth.UserSessionService;
@@ -91,10 +92,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     throw new DisabledException("User account is disabled");
                 }
 
+                String[] roleNames = authUser.effectiveRoles().stream()
+                        .map(Role::name)
+                        .toArray(String[]::new);
+
                 UserDetails userDetails = org.springframework.security.core.userdetails.User
                         .withUsername(authUser.email())
                         .password("")
-                        .roles(authUser.role().name())
+                        .roles(roleNames)
                         .build();
 
                 if (jwtService.isTokenValid(token, userDetails)

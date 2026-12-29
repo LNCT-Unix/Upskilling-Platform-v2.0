@@ -39,6 +39,7 @@ public class CachedUserLookupService {
                         user.getId(),
                         user.getEmail(),
                         user.getRole(),
+                        user.getEffectiveRoles(),
                         user.getStatus()
                 ))
                 .orElse(null);

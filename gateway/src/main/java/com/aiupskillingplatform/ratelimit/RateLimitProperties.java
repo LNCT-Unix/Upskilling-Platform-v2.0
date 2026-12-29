@@ -123,16 +123,24 @@ public class RateLimitProperties {
 
     private static Map<String, Rule> defaultRules() {
         Map<String, Rule> defaults = new LinkedHashMap<>();
-        defaults.put("auth-login", new Rule("POST", "/api/auth/login", 5, 60, KeyType.IP_AND_EMAIL));
-        defaults.put("auth-login-ip", new Rule("POST", "/api/auth/login", 60, 60, KeyType.IP));
-        defaults.put("auth-register", new Rule("POST", "/api/auth/register", 3, 3600, KeyType.IP));
-        defaults.put("auth-mentor-login", new Rule("POST", "/api/auth/mentor/login", 5, 60, KeyType.IP_AND_EMAIL));
-        defaults.put("auth-mentor-login-ip", new Rule("POST", "/api/auth/mentor/login", 60, 60, KeyType.IP));
-        defaults.put("auth-mentor-register", new Rule("POST", "/api/auth/mentor/register", 3, 3600, KeyType.IP));
-        defaults.put("auth-refresh", new Rule("POST", "/api/auth/refresh", 20, 60, KeyType.SESSION_OR_IP));
-        defaults.put("auth-oauth2-exchange", new Rule("POST", "/api/auth/oauth2/exchange", 10, 60, KeyType.IP));
-        defaults.put("github-verify-start", new Rule("POST", "/api/github/verify/start", 3, 600, KeyType.USER));
-        defaults.put("github-verify-submit", new Rule("POST", "/api/github/verify/{sessionId}/submit", 10, 600, KeyType.USER));
+        // defaults.put("auth-login", new Rule("POST", "/api/auth/login", 5, 60, KeyType.IP_AND_EMAIL));
+        // defaults.put("auth-login-ip", new Rule("POST", "/api/auth/login", 60, 60, KeyType.IP));
+        // defaults.put("auth-register", new Rule("POST", "/api/auth/register", 3, 3600, KeyType.IP));
+        // defaults.put("auth-mentor-login", new Rule("POST", "/api/auth/mentor/login", 5, 60, KeyType.IP_AND_EMAIL));
+        // defaults.put("auth-mentor-login-ip", new Rule("POST", "/api/auth/mentor/login", 60, 60, KeyType.IP));
+        // defaults.put("auth-mentor-register", new Rule("POST", "/api/auth/mentor/register", 3, 3600, KeyType.IP));
+        // defaults.put("auth-refresh", new Rule("POST", "/api/auth/refresh", 20, 60, KeyType.SESSION_OR_IP));
+        // defaults.put("auth-oauth2-exchange", new Rule("POST", "/api/auth/oauth2/exchange", 10, 60, KeyType.IP));
+        // defaults.put("auth-resend-verification-ip-email", new Rule("POST", "/api/auth/resend-verification", 3, 300, KeyType.IP_AND_EMAIL));
+        // defaults.put("auth-resend-verification-ip", new Rule("POST", "/api/auth/resend-verification", 15, 3600, KeyType.IP));
+        // defaults.put("auth-password-forgot-ip-email", new Rule("POST", "/api/auth/password/forgot", 3, 300, KeyType.IP_AND_EMAIL));
+        // defaults.put("auth-password-forgot-ip", new Rule("POST", "/api/auth/password/forgot", 15, 3600, KeyType.IP));
+        // defaults.put("auth-verify-email-ip-email", new Rule("POST", "/api/auth/verify-email", 10, 300, KeyType.IP_AND_EMAIL));
+        // defaults.put("auth-verify-email-ip", new Rule("POST", "/api/auth/verify-email", 30, 3600, KeyType.IP));
+        // defaults.put("auth-password-reset", new Rule("POST", "/api/auth/password/reset", 5, 900, KeyType.IP_AND_EMAIL));
+        // defaults.put("auth-password-reset-ip", new Rule("POST", "/api/auth/password/reset", 30, 3600, KeyType.IP));
+        // defaults.put("github-verify-start", new Rule("POST", "/api/github/verify/start", 3, 600, KeyType.USER));
+        // defaults.put("github-verify-submit", new Rule("POST", "/api/github/verify/{sessionId}/submit", 10, 600, KeyType.USER));
         defaults.put("revision-roadmap-milestone-failed", new Rule("POST", "/api/revision-roadmaps/milestone-failed", 3, 900, KeyType.USER));
         defaults.put("milestone-submit", new Rule("POST", "/api/milestones/{attemptId}/submit", 5, 600, KeyType.USER));
         defaults.put("milestone-save-answer", new Rule("PATCH", "/api/milestones/{attemptId}/answers/{questionId}", 60, 60, KeyType.USER));

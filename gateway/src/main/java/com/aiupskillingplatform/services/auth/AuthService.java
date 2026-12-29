@@ -3,22 +3,26 @@ package com.aiupskillingplatform.services.auth;
 import com.aiupskillingplatform.dto.auth.AuthResponse;
 import com.aiupskillingplatform.dto.auth.LoginRequest;
 import com.aiupskillingplatform.dto.auth.RegisterRequest;
+import com.aiupskillingplatform.dto.auth.RegisterResponse;
+import com.aiupskillingplatform.dto.auth.ResetPasswordRequest;
 import com.aiupskillingplatform.dto.auth.UserResponse;
+import com.aiupskillingplatform.dto.auth.VerifyEmailRequest;
 import com.aiupskillingplatform.entities.User;
+import com.aiupskillingplatform.enums.OtpPurpose;
 import com.aiupskillingplatform.enums.Role;
 import com.aiupskillingplatform.enums.UserStatus;
 import com.aiupskillingplatform.repositories.UserRepository;
 import com.aiupskillingplatform.security.CachedUserLookupService;
-import com.aiupskillingplatform.services.auth.JwtService;
-
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Instant;
 import java.util.Locale;
+import java.util.Optional;
 
 @Service
 public class AuthService {
@@ -28,67 +32,198 @@ public class AuthService {
     private final JwtService jwtService;
     private final CachedUserLookupService cachedUserLookupService;
     private final UserSessionService userSessionService;
+    private final OtpService otpService;
 
     public AuthService(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
             CachedUserLookupService cachedUserLookupService,
-            UserSessionService userSessionService
+            UserSessionService userSessionService,
+            OtpService otpService
     ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.cachedUserLookupService = cachedUserLookupService;
         this.userSessionService = userSessionService;
+        this.otpService = otpService;
     }
 
-    public UserResponse register(RegisterRequest request) {
+    @Transactional
+    public RegisterResponse register(RegisterRequest request) {
         return registerWithRole(request, Role.USER);
     }
 
-    public UserResponse registerMentor(RegisterRequest request) {
+    @Transactional
+    public RegisterResponse registerMentor(RegisterRequest request) {
         return registerWithRole(request, Role.MENTOR);
     }
 
-    private UserResponse registerWithRole(RegisterRequest request, Role role) {
+    private RegisterResponse registerWithRole(RegisterRequest request, Role role) {
+        String email = normalizeEmail(request.email());
 
-        String email = request.email().trim().toLowerCase(Locale.ROOT);
+        Optional<User> existingOpt = userRepository.findByEmail(email);
+        if (existingOpt.isPresent()) {
+            User existing = existingOpt.get();
+            if (existing.getStatus() != UserStatus.ACTIVE) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already registered");
+            }
 
-        if (userRepository.existsByEmail(email)) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Email already registered"
+            if (existing.hasRole(role)) {
+                if (existing.isEmailVerified()) {
+                    throw new ResponseStatusException(
+                            HttpStatus.CONFLICT,
+                            role == Role.MENTOR
+                                    ? "An account with this email is already registered as a mentor. Please log in instead."
+                                    : "An account with this email is already registered. Please log in instead."
+                    );
+                }
+                otpService.sendOtp(existing.getEmail(), OtpPurpose.EMAIL_VERIFICATION);
+                return toRegisterResponse(
+                        existing,
+                        role,
+                        true,
+                        "Registration pending verification. A verification code has been sent to your email."
+                );
+            }
+
+            if (!existing.isEmailVerified()) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        role == Role.MENTOR
+                                ? "This email has an unverified student account. Please verify your email first before adding the mentor role."
+                                : "This email has an unverified mentor account. Please verify your email first before adding the student role."
+                );
+            }
+
+            if (existing.getPasswordHash() == null) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "This email is linked to a GitHub account without a password. Please reset your password or log in with GitHub first."
+                );
+            }
+
+            if (!passwordEncoder.matches(request.password(), existing.getPasswordHash())) {
+                throw new ResponseStatusException(
+                        HttpStatus.UNAUTHORIZED,
+                        "Incorrect password for the existing account with this email. Enter your existing account password to add the "
+                                + (role == Role.MENTOR ? "mentor" : "student") + " role."
+                );
+            }
+
+            existing.addRole(role);
+            existing.setUpdatedAt(Instant.now());
+            User savedExisting = userRepository.saveAndFlush(existing);
+            cachedUserLookupService.evictUser(savedExisting.getEmail());
+
+            return toRegisterResponse(
+                    savedExisting,
+                    role,
+                    false,
+                    role == Role.MENTOR
+                            ? "Mentor role added to your existing account. You can now log in as a mentor."
+                            : "Student role added to your existing account. You can now log in."
             );
         }
 
         User user = new User();
-
         user.setEmail(email);
         user.setPasswordHash(passwordEncoder.encode(request.password()));
         user.setFullName(request.fullName().trim());
         user.setRole(role);
         user.setStatus(UserStatus.ACTIVE);
+        user.setEmailVerified(false);
 
         User savedUser;
         try {
             savedUser = userRepository.saveAndFlush(user);
         } catch (DataIntegrityViolationException ex) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Email already registered",
-                    ex
-            );
+            if (isEmailUniqueViolation(ex)) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "An account with this email already exists. Please log in instead.",
+                        ex
+                );
+            }
+            throw ex;
         }
         cachedUserLookupService.evictUser(savedUser.getEmail());
+        otpService.sendOtp(savedUser.getEmail(), OtpPurpose.EMAIL_VERIFICATION);
 
-        return new UserResponse(
-                savedUser.getId(),
-                savedUser.getEmail(),
-                savedUser.getFullName(),
-                savedUser.getUsername(),
-                savedUser.getRole()
+        return toRegisterResponse(
+                savedUser,
+                role,
+                true,
+                "Registration successful. Please verify your email using the verification code sent to your inbox."
         );
+    }
+
+    @Transactional(noRollbackFor = ResponseStatusException.class)
+    public AuthResponse verifyEmail(VerifyEmailRequest request, String userAgent, String ipAddress) {
+        String email = normalizeEmail(request.email());
+
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Invalid or expired verification code"
+                ));
+
+        if (user.getStatus() != UserStatus.ACTIVE) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Invalid or expired verification code"
+            );
+        }
+
+        otpService.verifyOtp(email, OtpPurpose.EMAIL_VERIFICATION, request.code());
+
+        if (!user.isEmailVerified()) {
+            user.setEmailVerified(true);
+            user.setUpdatedAt(Instant.now());
+            user = userRepository.saveAndFlush(user);
+            cachedUserLookupService.evictUser(email);
+        }
+
+        return createAuthResponse(user, userAgent, ipAddress);
+    }
+
+    public void resendVerificationOtp(String rawEmail) {
+        String email = normalizeEmail(rawEmail);
+        userRepository.findByEmail(email)
+                .filter(user -> user.getStatus() == UserStatus.ACTIVE)
+                .filter(user -> !user.isEmailVerified())
+                .filter(user -> user.getPasswordHash() != null)
+                .ifPresent(user -> otpService.sendOtp(email, OtpPurpose.EMAIL_VERIFICATION));
+    }
+
+    public void requestPasswordReset(String rawEmail) {
+        String email = normalizeEmail(rawEmail);
+        userRepository.findByEmail(email)
+                .filter(user -> user.getStatus() == UserStatus.ACTIVE)
+                .filter(user -> user.getPasswordHash() != null)
+                .ifPresent(user -> otpService.sendOtp(email, OtpPurpose.PASSWORD_RESET));
+    }
+
+    @Transactional(noRollbackFor = ResponseStatusException.class)
+    public void resetPassword(ResetPasswordRequest request) {
+        String email = normalizeEmail(request.email());
+
+        User user = userRepository.findByEmail(email)
+                .filter(u -> u.getStatus() == UserStatus.ACTIVE)
+                .filter(u -> u.getPasswordHash() != null)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Invalid or expired verification code"
+                ));
+
+        otpService.verifyOtp(email, OtpPurpose.PASSWORD_RESET, request.code());
+
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        user.setUpdatedAt(Instant.now());
+        userRepository.saveAndFlush(user);
+        userSessionService.revokeAllSessions(user.getId());
+        cachedUserLookupService.evictUser(email);
     }
 
     public AuthResponse login(LoginRequest request, String userAgent, String ipAddress) {
@@ -105,8 +240,7 @@ public class AuthService {
             String ipAddress,
             Role expectedRole
     ) {
-
-        String email = request.email().trim().toLowerCase(Locale.ROOT);
+        String email = normalizeEmail(request.email());
 
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -121,7 +255,7 @@ public class AuthService {
             );
         }
 
-        if (user.getRole() != expectedRole) {
+        if (!user.hasRole(expectedRole)) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
                     expectedRole == Role.MENTOR
@@ -137,34 +271,82 @@ public class AuthService {
             );
         }
 
-        if (!passwordEncoder.matches(
-                request.password(),
-                user.getPasswordHash()
-        )) {
+        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
             throw new ResponseStatusException(
                     HttpStatus.UNAUTHORIZED,
                     "Incorrect password"
             );
         }
 
+        if (!user.isEmailVerified()) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Email not verified. Please verify your email address before logging in."
+            );
+        }
+
+        return createAuthResponse(user, expectedRole, userAgent, ipAddress);
+    }
+
+    private AuthResponse createAuthResponse(User user, String userAgent, String ipAddress) {
+        return createAuthResponse(user, user.getRole(), userAgent, ipAddress);
+    }
+
+    private AuthResponse createAuthResponse(User user, Role activeRole, String userAgent, String ipAddress) {
         UserSessionService.CreatedSession createdSession =
                 userSessionService.createSession(user, userAgent, ipAddress);
 
         String accessToken = jwtService.generateAccessToken(user, createdSession.sessionId());
 
-        UserResponse userResponse = new UserResponse(
-                user.getId(),
-                user.getEmail(),
-                user.getFullName(),
-                user.getUsername(),
-                user.getRole()
-        );
-
         return new AuthResponse(
                 accessToken,
                 createdSession.rawRefreshToken(),
                 "Bearer",
-                userResponse
+                new UserResponse(
+                        user.getId(),
+                        user.getEmail(),
+                        user.getFullName(),
+                        user.getUsername(),
+                        activeRole,
+                        user.getEffectiveRoles()
+                )
         );
+    }
+
+    private RegisterResponse toRegisterResponse(User user, Role responseRole, boolean verificationRequired, String message) {
+        return new RegisterResponse(
+                user.getId(),
+                user.getEmail(),
+                user.getFullName(),
+                user.getUsername(),
+                responseRole,
+                user.isEmailVerified(),
+                verificationRequired,
+                message
+        );
+    }
+
+    private String normalizeEmail(String rawEmail) {
+        return rawEmail.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private boolean isEmailUniqueViolation(DataIntegrityViolationException ex) {
+        Throwable current = ex;
+        while (current != null) {
+            String message = current.getMessage();
+            if (message != null) {
+                String lower = message.toLowerCase(Locale.ROOT);
+                if (lower.contains("users_email_key")
+                        || lower.contains("unique constraint") && lower.contains("email")
+                        || lower.contains("duplicate key") && lower.contains("email")) {
+                    return true;
+                }
+                if (lower.contains("unique constraint") && !lower.contains("check constraint")) {
+                    return true;
+                }
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 }

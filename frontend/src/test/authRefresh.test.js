@@ -62,18 +62,31 @@ describe("apiFetch automatic refresh and concurrency deduplication", () => {
     expect(getCurrentUser()).toBeNull();
   });
 
-  it("does not attempt refresh on /auth/login 401 responses", async () => {
-    let refreshCalls = 0;
-    global.fetch = vi.fn(async (url) => {
-      if (String(url).includes("/auth/refresh")) {
-        refreshCalls += 1;
-      }
-      return new Response(null, { status: 401 });
-    });
+  it("does not attempt refresh on public auth and OTP endpoints", async () => {
+    const publicPaths = [
+      "/api/auth/login",
+      "/api/auth/mentor/login",
+      "/api/auth/register",
+      "/api/auth/mentor/register",
+      "/api/auth/verify-email",
+      "/api/auth/resend-verification",
+      "/api/auth/password/forgot",
+      "/api/auth/password/reset",
+    ];
 
-    const res = await apiFetch("/api/auth/login", { method: "POST" });
-    expect(res.status).toBe(401);
-    expect(refreshCalls).toBe(0);
+    for (const path of publicPaths) {
+      let refreshCalls = 0;
+      global.fetch = vi.fn(async (url) => {
+        if (String(url).includes("/auth/refresh")) {
+          refreshCalls += 1;
+        }
+        return new Response(null, { status: 401 });
+      });
+
+      const res = await apiFetch(path, { method: "POST" });
+      expect(res.status).toBe(401);
+      expect(refreshCalls).toBe(0);
+    }
   });
 
   it("retries original request without clearing auth when refresh returns 409 concurrent conflict", async () => {

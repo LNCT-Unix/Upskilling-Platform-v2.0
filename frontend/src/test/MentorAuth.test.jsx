@@ -35,7 +35,7 @@ describe("Mentor Authentication & Landing Navigation", () => {
     expect(screen.getByRole("heading", { name: "Create Your Mentor Account" })).toBeInTheDocument();
   });
 
-  it("renders Mentor Signup without GitHub auth, navigates to Mentor Login, and submits to /auth/mentor/register", async () => {
+  it("renders Mentor Signup without GitHub auth, submits to /auth/mentor/register, and redirects to /verify-email", async () => {
     global.fetch = vi.fn().mockResolvedValueOnce({
       ok: true,
       status: 201,
@@ -44,6 +44,9 @@ describe("Mentor Authentication & Landing Navigation", () => {
         email: "mentor@example.com",
         fullName: "Ada Lovelace",
         role: "MENTOR",
+        emailVerified: false,
+        verificationRequired: true,
+        message: "Verification code sent",
       }),
     });
 
@@ -51,7 +54,7 @@ describe("Mentor Authentication & Landing Navigation", () => {
       <MemoryRouter initialEntries={["/mentor/signup"]}>
         <Routes>
           <Route path="/mentor/signup" element={<MentorSignup />} />
-          <Route path="/mentor/login" element={<MentorLogin />} />
+          <Route path="/verify-email" element={<div>Verify Email Page</div>} />
         </Routes>
       </MemoryRouter>
     );
@@ -70,7 +73,7 @@ describe("Mentor Authentication & Landing Navigation", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Sign Up" }));
 
-    expect(await screen.findByText("Mentor signup successful")).toBeInTheDocument();
+    expect(await screen.findByText("Verify Email Page")).toBeInTheDocument();
     expect(global.fetch).toHaveBeenCalledWith(
       "/api/auth/mentor/register",
       expect.objectContaining({
@@ -83,9 +86,6 @@ describe("Mentor Authentication & Landing Navigation", () => {
         }),
       })
     );
-
-    fireEvent.click(screen.getByRole("button", { name: "Go to Mentor Login" }));
-    expect(screen.getByRole("heading", { name: "Mentor Login" })).toBeInTheDocument();
   });
 
   it("navigates between Mentor Login and Mentor Signup and submits to /auth/mentor/login without GitHub auth", async () => {
@@ -171,5 +171,103 @@ describe("Mentor Authentication & Landing Navigation", () => {
     expect(screen.queryByRole("link", { name: "Take IRT Test" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "View Skill Graph" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Roadmap" })).not.toBeInTheDocument();
+  });
+
+  it("redirects existing verified user adding MENTOR role directly to /mentor/login with prefilled email", async () => {
+    global.fetch = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        id: "user-1",
+        email: "existing@example.com",
+        fullName: "Existing User",
+        role: "MENTOR",
+        emailVerified: true,
+        verificationRequired: false,
+        message: "Mentor role added to your existing account. You can now log in as a mentor.",
+      }),
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/mentor/signup"]}>
+        <Routes>
+          <Route path="/mentor/signup" element={<MentorSignup />} />
+          <Route path="/mentor/login" element={<MentorLogin />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    fireEvent.change(screen.getByPlaceholderText("Full name"), {
+      target: { value: "Existing User" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("Email address"), {
+      target: { value: "existing@example.com" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("Password (min 8 characters)"), {
+      target: { value: "Password123!" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign Up" }));
+
+    expect(await screen.findByRole("heading", { name: "Mentor Login" })).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Email address")).toHaveValue("existing@example.com");
+    expect(
+      screen.getByText("Mentor role added to your existing account. You can now log in as a mentor.")
+    ).toBeInTheDocument();
+  });
+
+  it("displays user-friendly field and alert errors for wrong password, duplicate mentor, and 503", async () => {
+    global.fetch = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        json: async () => ({
+          message:
+            "Incorrect password for the existing account with this email. Enter your existing account password to add the mentor role.",
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 409,
+        json: async () => ({
+          message: "An account with this email is already registered as a mentor. Please log in instead.",
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        json: async () => ({
+          message: "Failed to send verification email. Please try again later.",
+        }),
+      });
+
+    render(
+      <MemoryRouter initialEntries={["/mentor/signup"]}>
+        <Routes>
+          <Route path="/mentor/signup" element={<MentorSignup />} />
+          <Route path="/mentor/login" element={<div>Mentor Login Target</div>} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    fireEvent.change(screen.getByPlaceholderText("Full name"), { target: { value: "Ada Lovelace" } });
+    fireEvent.change(screen.getByPlaceholderText("Email address"), { target: { value: "ada@example.com" } });
+    fireEvent.change(screen.getByPlaceholderText("Password (min 8 characters)"), { target: { value: "Password123!" } });
+
+    // 401 wrong password for existing USER account
+    fireEvent.click(screen.getByRole("button", { name: "Sign Up" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Incorrect password/i);
+    expect(screen.getByText("Password does not match your existing account.")).toBeInTheDocument();
+
+    // 409 duplicate mentor registration shows login link
+    fireEvent.click(screen.getByRole("button", { name: "Sign Up" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/already registered as a mentor/i);
+    expect(screen.getByRole("link", { name: "Go to Mentor Login" })).toBeInTheDocument();
+
+    // 503 email delivery failure shows friendly message
+    fireEvent.click(screen.getByRole("button", { name: "Sign Up" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "We could not send the verification email right now. Please try again in a moment."
+    );
   });
 });

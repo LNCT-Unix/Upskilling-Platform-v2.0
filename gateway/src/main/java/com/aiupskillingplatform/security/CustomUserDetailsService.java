@@ -1,6 +1,7 @@
 package com.aiupskillingplatform.security;
 
 import com.aiupskillingplatform.entities.User;
+import com.aiupskillingplatform.enums.Role;
 import com.aiupskillingplatform.enums.UserStatus;
 import com.aiupskillingplatform.repositories.UserRepository;
 
@@ -36,10 +37,14 @@ public class CustomUserDetailsService implements UserDetailsService {
             throw new DisabledException("User account is disabled");
         }
 
+        String[] roleNames = user.getEffectiveRoles().stream()
+                .map(Role::name)
+                .toArray(String[]::new);
+
         UserDetails userDetails = org.springframework.security.core.userdetails.User
                 .withUsername(user.getEmail())
                 .password(user.getPasswordHash() == null ? "" : user.getPasswordHash())
-                .roles(user.getRole().name())
+                .roles(roleNames)
                 .build();
 
         return userDetails;

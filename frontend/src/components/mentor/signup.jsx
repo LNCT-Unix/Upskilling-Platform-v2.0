@@ -11,23 +11,90 @@ export default function MentorSignup() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [showLoginHint, setShowLoginHint] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [success, setSuccess] = useState(false);
 
   const apiRoot = API_BASE_URL.replace(/\/+$/, "");
 
+  function mapRegistrationError(status, data) {
+    const rawMessage = typeof data?.message === "string" ? data.message.trim() : "";
+    const lower = rawMessage.toLowerCase();
+
+    if (status === 400 && data?.fieldErrors && typeof data.fieldErrors === "object") {
+      return {
+        message: "Please fix the highlighted fields and try again.",
+        fields: data.fieldErrors,
+        loginHint: false,
+      };
+    }
+    if (status === 401 || lower.includes("incorrect password")) {
+      return {
+        message:
+          rawMessage ||
+          "An account with this email already exists. Enter your existing account password to add the mentor role.",
+        fields: { password: "Password does not match your existing account." },
+        loginHint: false,
+      };
+    }
+    if (status === 409) {
+      if (lower.includes("already registered as a mentor") || lower.includes("already exists")) {
+        return {
+          message: rawMessage || "An account with this email is already registered as a mentor.",
+          fields: {},
+          loginHint: true,
+        };
+      }
+      return {
+        message: rawMessage || "Unable to register with this email.",
+        fields: {},
+        loginHint: false,
+      };
+    }
+    if (status === 503) {
+      return {
+        message:
+          "We could not send the verification email right now. Please try again in a moment.",
+        fields: {},
+        loginHint: false,
+      };
+    }
+    if (status >= 500) {
+      return {
+        message: "Server error during registration. Please try again later.",
+        fields: {},
+        loginHint: false,
+      };
+    }
+    return {
+      message: rawMessage || "Mentor registration failed. Please check your details and try again.",
+      fields: {},
+      loginHint: false,
+    };
+  }
+
   async function handleSignup(e) {
     e.preventDefault();
+    if (loading) return;
     setError("");
+    setFieldErrors({});
+    setShowLoginHint(false);
 
     const trimmedName = fullName.trim();
     const trimmedEmail = email.trim();
-    if (!trimmedName || !trimmedEmail) {
-      setError("Please fill in your full name and email address.");
-      return;
+    const nextFieldErrors = {};
+    if (!trimmedName) {
+      nextFieldErrors.fullName = "Full name is required.";
     }
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters.");
+    if (!trimmedEmail) {
+      nextFieldErrors.email = "Email address is required.";
+    }
+    if (password.length < 8 || password.length > 72) {
+      nextFieldErrors.password = "Password must be between 8 and 72 characters.";
+    }
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors);
+      setError("Please fix the highlighted fields and try again.");
       return;
     }
 
@@ -41,13 +108,35 @@ export default function MentorSignup() {
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.message || "Mentor registration failed. Please check your details.");
+        const mapped = mapRegistrationError(res.status, data);
+        setError(mapped.message);
+        setFieldErrors(mapped.fields);
+        setShowLoginHint(mapped.loginHint);
         return;
       }
 
-      setSuccess(true);
+      if (data.verificationRequired === false) {
+        navigate("/mentor/login", {
+          state: {
+            email: data.email || trimmedEmail,
+            message:
+              data.message ||
+              "Mentor role added to your existing account. You can now log in as a mentor.",
+          },
+        });
+        return;
+      }
+
+      navigate("/verify-email", {
+        state: {
+          email: data.email || trimmedEmail,
+          role: data.role || "MENTOR",
+          fromRegistration: true,
+          message: data.message,
+        },
+      });
     } catch {
-      setError("Something went wrong. Please check your network and try again.");
+      setError("Unable to reach the server. Please check your network connection and try again.");
     } finally {
       setLoading(false);
     }
@@ -56,67 +145,81 @@ export default function MentorSignup() {
   return (
     <div className="min-h-screen bg-black text-white flex items-center justify-center px-4">
       <div className="w-full max-w-sm bg-white text-black p-8 rounded-xl border border-gray-200">
-        {success ? (
-          <div className="text-center">
-            <h1 className="text-2xl font-semibold mb-3">Mentor signup successful</h1>
-            <p className="text-sm text-gray-500 mb-6">Your mentor account has been created.</p>
-            <button
-              type="button"
-              onClick={() => navigate("/mentor/login")}
-              className="w-full bg-purple-600 hover:bg-purple-700 text-white py-3 rounded-md text-sm font-medium transition-colors cursor-pointer"
+        <form onSubmit={handleSignup}>
+          <h1 className="text-2xl font-semibold tracking-tight">Create Your Mentor Account</h1>
+          <p className="text-sm text-gray-500 mt-2 mb-6">
+            New to the platform or already a student? Enter your details to register as a mentor.
+          </p>
+
+          <input
+            type="text"
+            placeholder="Full name"
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value)}
+            required
+            className={INPUT_CLASS}
+          />
+          {fieldErrors.fullName && (
+            <p className="text-xs text-red-600 -mt-3 mb-3">{fieldErrors.fullName}</p>
+          )}
+          <input
+            type="email"
+            placeholder="Email address"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+            className={INPUT_CLASS}
+          />
+          {fieldErrors.email && (
+            <p className="text-xs text-red-600 -mt-3 mb-3">{fieldErrors.email}</p>
+          )}
+          <input
+            type="password"
+            placeholder="Password (min 8 characters)"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+            minLength={8}
+            maxLength={72}
+            className={INPUT_CLASS}
+          />
+          {fieldErrors.password && (
+            <p className="text-xs text-red-600 -mt-3 mb-3">{fieldErrors.password}</p>
+          )}
+
+          {error && (
+            <div
+              role="alert"
+              className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
             >
-              Go to Mentor Login
-            </button>
-          </div>
-        ) : (
-          <form onSubmit={handleSignup}>
-            <h1 className="text-2xl font-semibold tracking-tight">Create Your Mentor Account</h1>
-            <p className="text-sm text-gray-500 mt-2 mb-6">Enter your details to get started.</p>
+              <p>{error}</p>
+              {showLoginHint && (
+                <Link
+                  to="/mentor/login"
+                  state={{ email: email.trim() }}
+                  className="mt-1 inline-block font-medium text-purple-700 underline hover:text-purple-800"
+                >
+                  Go to Mentor Login
+                </Link>
+              )}
+            </div>
+          )}
 
-            <input
-              type="text"
-              placeholder="Full name"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              required
-              className={INPUT_CLASS}
-            />
-            <input
-              type="email"
-              placeholder="Email address"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              className={INPUT_CLASS}
-            />
-            <input
-              type="password"
-              placeholder="Password (min 8 characters)"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              minLength={8}
-              className={INPUT_CLASS}
-            />
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white py-3 rounded-md text-sm font-medium transition-colors cursor-pointer"
+          >
+            {loading ? "Creating account..." : "Sign Up"}
+          </button>
 
-            {error && <p className="text-sm text-red-500 mb-4">{error}</p>}
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white py-3 rounded-md text-sm font-medium transition-colors cursor-pointer"
-            >
-              {loading ? "Creating account..." : "Sign Up"}
-            </button>
-
-            <p className="text-sm text-gray-500 text-center mt-6">
-              Already have an account?{" "}
-              <Link to="/mentor/login" className="text-purple-600 hover:text-purple-700 underline">
-                Login as a Mentor
-              </Link>
-            </p>
-          </form>
-        )}
+          <p className="text-sm text-gray-500 text-center mt-6">
+            Already have an account?{" "}
+            <Link to="/mentor/login" className="text-purple-600 hover:text-purple-700 underline">
+              Login as a Mentor
+            </Link>
+          </p>
+        </form>
       </div>
     </div>
   );

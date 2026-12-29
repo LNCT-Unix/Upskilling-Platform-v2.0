@@ -1,6 +1,7 @@
 package com.aiupskillingplatform.services.auth;
 
 import com.aiupskillingplatform.entities.User;
+import com.aiupskillingplatform.enums.Role;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.JwtException;
@@ -23,6 +24,7 @@ public class JwtService {
     public static final String CLAIM_SESSION_ID = "sid";
     public static final String CLAIM_USER_ID = "uid";
     public static final String CLAIM_ROLE = "role";
+    public static final String CLAIM_ROLES = "roles";
 
     private final SecretKey secretKey;
     private final long expirationMs;
@@ -50,6 +52,7 @@ public class JwtService {
                 .claim(CLAIM_SESSION_ID, sessionId.toString())
                 .claim(CLAIM_USER_ID, user.getId().toString())
                 .claim(CLAIM_ROLE, user.getRole().name())
+                .claim(CLAIM_ROLES, user.getEffectiveRoles().stream().map(Role::name).toList())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plusMillis(expirationMs)))
                 .signWith(secretKey)

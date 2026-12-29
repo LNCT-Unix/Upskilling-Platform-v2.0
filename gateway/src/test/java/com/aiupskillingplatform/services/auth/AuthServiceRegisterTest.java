@@ -1,7 +1,7 @@
 package com.aiupskillingplatform.services.auth;
 
 import com.aiupskillingplatform.dto.auth.RegisterRequest;
-import com.aiupskillingplatform.dto.auth.UserResponse;
+import com.aiupskillingplatform.dto.auth.RegisterResponse;
 import com.aiupskillingplatform.entities.User;
 import com.aiupskillingplatform.repositories.UserRepository;
 import com.aiupskillingplatform.security.CachedUserLookupService;
@@ -17,6 +17,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -43,6 +44,9 @@ class AuthServiceRegisterTest {
     @Mock
     private UserSessionService userSessionService;
 
+    @Mock
+    private OtpService otpService;
+
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(4);
     private AuthService authService;
 
@@ -53,13 +57,14 @@ class AuthServiceRegisterTest {
                 passwordEncoder,
                 jwtService,
                 cachedUserLookupService,
-                userSessionService
+                userSessionService,
+                otpService
         );
     }
 
     @Test
     void register_normalizesEmailAndThrows409OnDataIntegrityViolation() {
-        when(userRepository.existsByEmail("user@example.com")).thenReturn(false);
+        when(userRepository.findByEmail("user@example.com")).thenReturn(Optional.empty());
         when(userRepository.saveAndFlush(any(User.class)))
                 .thenThrow(new DataIntegrityViolationException("duplicate key value violates unique constraint"));
 
@@ -69,13 +74,14 @@ class AuthServiceRegisterTest {
         );
 
         assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
-        assertEquals("Email already registered", ex.getReason());
+        assertEquals("An account with this email already exists. Please log in instead.", ex.getReason());
         verify(cachedUserLookupService, never()).evictUser(any());
+        verifyNoInteractions(otpService);
     }
 
     @Test
     void register_simultaneousRequestsWithSameEmail_oneSucceedsAndOneReturns409() throws Exception {
-        when(userRepository.existsByEmail("race@example.com")).thenReturn(false);
+        when(userRepository.findByEmail("race@example.com")).thenReturn(Optional.empty());
         AtomicInteger insertAttempts = new AtomicInteger(0);
         when(userRepository.saveAndFlush(any(User.class))).thenAnswer(inv -> {
             if (insertAttempts.incrementAndGet() == 1) {
@@ -97,7 +103,7 @@ class AuthServiceRegisterTest {
             start.countDown();
 
             List<Object> outcomes = List.of(f1.get(), f2.get());
-            long successes = outcomes.stream().filter(UserResponse.class::isInstance).count();
+            long successes = outcomes.stream().filter(RegisterResponse.class::isInstance).count();
             long conflicts = outcomes.stream()
                     .filter(ResponseStatusException.class::isInstance)
                     .map(ResponseStatusException.class::cast)
