@@ -16,8 +16,8 @@ import { getStepId, getStepTopics, getTopicKey } from "../roadmap/roadmapUtils";
 
 const PASSED_SKILL_STATUSES = ["MASTERED", "COMPLETED"];
 const POLL_INTERVAL_MS = 1500;
-const MAX_START_POLLS = 30;
-const MAX_SUBMIT_POLLS = 20;
+const MAX_START_POLLS = 40;
+const MAX_SUBMIT_POLLS = 40;
 
 const GITHUB_OWNER_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
 const GITHUB_REPO_PATTERN = /^[A-Za-z0-9._-]{1,100}$/;
@@ -569,7 +569,10 @@ export default function MajorProject() {
       setVerificationResponse(data);
 
       if (!data.kafkaSynced && !data.evaluation) {
-        await pollSessionStatus(sessionId, runId);
+        const evaluated = await pollSessionStatus(sessionId, runId);
+        if (!evaluated && isActiveRun(runId)) {
+          setAnswersError("Evaluation is taking longer than expected. Please check again shortly.");
+        }
       }
     } catch (err) {
       if (isActiveRun(runId)) {
@@ -592,14 +595,20 @@ export default function MajorProject() {
   const evaluation = verificationResponse?.evaluation;
   const status = verificationResponse?.status;
   const normalizedStatus = String(status || "").toUpperCase();
+  const isPendingEvaluation =
+    submittingAnswers ||
+    normalizedStatus === "QUEUED" ||
+    normalizedStatus === "SUBMITTED";
   const isPassed =
-    evaluation?.passed === true ||
-    normalizedStatus === "PASSED" ||
-    normalizedStatus === "COMPLETED";
+    !isPendingEvaluation &&
+    (evaluation?.passed === true ||
+      normalizedStatus === "PASSED" ||
+      normalizedStatus === "COMPLETED");
   const isFailed =
-    evaluation?.passed === false ||
-    normalizedStatus === "FAILED" ||
-    normalizedStatus === "CODE_REJECTED";
+    !isPendingEvaluation &&
+    (evaluation?.passed === false ||
+      normalizedStatus === "FAILED" ||
+      normalizedStatus === "CODE_REJECTED");
 
   // Loading state
   if (loading) {
@@ -829,7 +838,7 @@ export default function MajorProject() {
               ) : (
                 <RefreshCw
                   className={`h-5 w-5 text-violet-600 ${
-                    normalizedStatus === "QUEUED" || verifying || submittingAnswers
+                    isPendingEvaluation || verifying
                       ? "animate-spin"
                       : ""
                   }`}

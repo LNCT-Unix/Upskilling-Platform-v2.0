@@ -133,8 +133,8 @@ function CodingWorkspace({ track = "" }) {
       return;
     }
 
-    if (!/^https?:\/\/github\.com\/[^/\s]+\/[^/\s]+/i.test(trimmedUrl)) {
-      setSubmitError("Please enter a valid GitHub repository URL.");
+    if (!/^https:\/\/github\.com\/[^/\s]+\/[^/\s]+/i.test(trimmedUrl)) {
+      setSubmitError("Please enter a valid GitHub repository URL (https://github.com/owner/repository).");
       return;
     }
 

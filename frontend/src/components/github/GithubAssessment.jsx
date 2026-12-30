@@ -1,16 +1,42 @@
-
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { API_BASE_URL } from '../../api/config';
 import { apiFetch } from '../../api/auth';
 
 const POLL_INTERVAL_MS = 1500;
-const MAX_START_POLLS = 30;
-const MAX_SUBMIT_POLLS = 20;
+const MAX_START_POLLS = 40;
+const MAX_SUBMIT_POLLS = 40;
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const getQuestionText = (q) => q?.question || q?.questionText || q?.text || '';
+
+function getOptions(question) {
+  const options = question?.options;
+  if (Array.isArray(options) && options.length > 0) {
+    return options.map((option, index) =>
+      typeof option === 'string'
+        ? { key: String.fromCharCode(65 + index), text: option }
+        : {
+            key: String(option.key ?? option.id ?? index),
+            text: option.text ?? option.label ?? option.value,
+          }
+    );
+  }
+  if (options && typeof options === 'object' && !Array.isArray(options)) {
+    const entries = Object.entries(options);
+    if (entries.length > 0) {
+      return entries.map(([key, text]) => ({ key, text }));
+    }
+  }
+  return null;
+}
+
+function getTypeLabel(question, hasOptions) {
+  if (hasOptions || question?.type === 'mcq') return 'Multiple Choice Question';
+  if (question?.type === 'coding') return 'Coding Question';
+  return 'Short Answer Question';
+}
 
 export default function GitHubAssessment() {
   const navigate = useNavigate();
@@ -63,6 +89,12 @@ export default function GitHubAssessment() {
 
   const [evaluation, setEvaluation] = useState(null);
   const [assessmentStatus, setAssessmentStatus] = useState('');
+  const [attemptInfo, setAttemptInfo] = useState({
+    attemptsUsed: null,
+    maxAttempts: null,
+    attemptsRemaining: null,
+  });
+  const [polling, setPolling] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
@@ -76,7 +108,15 @@ export default function GitHubAssessment() {
   const secondaryButton =
     'px-7 py-2.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm cursor-pointer disabled:opacity-50';
 
-  // Poll async start request until questions are ready
+  function updateAttemptInfo(data) {
+    if (!data) return;
+    setAttemptInfo((prev) => ({
+      attemptsUsed: data.attemptsUsed ?? prev.attemptsUsed,
+      maxAttempts: data.maxAttempts ?? prev.maxAttempts,
+      attemptsRemaining: data.attemptsRemaining ?? prev.attemptsRemaining,
+    }));
+  }
+
   async function pollStartStatus(requestId, runId) {
     for (let attempt = 0; attempt < MAX_START_POLLS; attempt++) {
       await delay(POLL_INTERVAL_MS);
@@ -92,7 +132,8 @@ export default function GitHubAssessment() {
       }
 
       if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.message || errData.error || `HTTP ${res.status}`);
       }
 
       const current = await res.json();
@@ -108,34 +149,57 @@ export default function GitHubAssessment() {
     throw new Error('Assessment is taking longer than expected. Please retry.');
   }
 
-  // Poll async submission until evaluation finishes
   async function pollSessionStatus(id, runId) {
-    for (let attempt = 0; attempt < MAX_SUBMIT_POLLS; attempt++) {
-      const res = await apiFetch(
-        `${API_BASE_URL}/github/verify/sessions/${encodeURIComponent(id)}/status`
-      );
+    setPolling(true);
+    try {
+      for (let attempt = 0; attempt < MAX_SUBMIT_POLLS; attempt++) {
+        await delay(POLL_INTERVAL_MS);
+        if (!isActiveRun(runId)) return;
 
-      if (res.status === 401) {
-        navigate('/login');
-        return;
-      }
+        const res = await apiFetch(
+          `${API_BASE_URL}/github/verify/sessions/${encodeURIComponent(id)}/status`
+        );
 
-      if (!isActiveRun(runId)) return;
+        if (res.status === 401) {
+          navigate('/login');
+          return;
+        }
 
-      if (res.ok) {
+        if (!isActiveRun(runId)) return;
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          setMessage(errData.message || errData.error || `Failed to fetch status (HTTP ${res.status}).`);
+          return;
+        }
+
         const current = await res.json();
         if (!isActiveRun(runId)) return;
+
+        updateAttemptInfo(current);
         if (current.evaluation) setEvaluation(current.evaluation);
         if (current.status) setAssessmentStatus(current.status);
-        if (current.kafkaSynced) break;
+        if (current.errorMessage) setMessage(current.errorMessage);
+
+        if (current.kafkaSynced && current.status !== 'SUBMITTED') {
+          return;
+        }
       }
 
-      await delay(POLL_INTERVAL_MS);
-      if (!isActiveRun(runId)) return;
+      if (isActiveRun(runId)) {
+        setMessage('Evaluation is taking longer than expected. Please check back shortly.');
+      }
+    } catch (err) {
+      if (isActiveRun(runId)) {
+        setMessage(err.message || 'Unable to check evaluation status.');
+      }
+    } finally {
+      if (isActiveRun(runId)) {
+        setPolling(false);
+      }
     }
   }
 
-  // 1. Start GitHub Assessment
   async function startAssessment() {
     const runId = ++pollRunRef.current;
     setLoading(true);
@@ -147,16 +211,11 @@ export default function GitHubAssessment() {
       if (skillSlug) payload.skillSlug = skillSlug;
       if (topicOrMilestone) payload.topicOrMilestone = topicOrMilestone;
 
-      const res = await apiFetch(
-        `${API_BASE_URL}/github/verify/start`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(payload),
-        }
-      );
+      const res = await apiFetch(`${API_BASE_URL}/github/verify/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
 
       if (res.status === 401) {
         navigate('/login');
@@ -198,15 +257,12 @@ export default function GitHubAssessment() {
 
       setSessionId(data.sessionId);
       setQuestions(data.questions);
-
-      // Create an empty answer for each question
       setAnswers(data.questions.map(() => ''));
-
       setCurrentQuestion(0);
       setEvaluation(null);
       setAssessmentStatus(data.status || '');
+      updateAttemptInfo(data);
       setScreen('test');
-
     } catch (err) {
       if (isActiveRun(runId)) {
         console.error('GitHub assessment start error:', err);
@@ -222,25 +278,22 @@ export default function GitHubAssessment() {
     }
   }
 
-  // 2. Update current answer
   function updateAnswer(value) {
     setAnswers((prev) =>
-      prev.map((answer, index) =>
-        index === currentQuestion ? value : answer
-      )
+      prev.map((answer, index) => (index === currentQuestion ? value : answer))
     );
   }
 
-  // 3. Navigate between questions
   function previousQuestion() {
     if (currentQuestion > 0) {
+      setMessage('');
       setCurrentQuestion((prev) => prev - 1);
     }
   }
 
   function nextQuestion() {
     if (!answers[currentQuestion]?.trim()) {
-      setMessage('Please write your answer before continuing.');
+      setMessage('Please provide your answer before continuing.');
       return;
     }
 
@@ -253,13 +306,13 @@ export default function GitHubAssessment() {
     }
   }
 
-  // 4. Submit all answers together
   async function submitAssessment() {
     if (answers.some((answer) => !answer.trim())) {
       setMessage('Please answer all questions before submitting.');
       return;
     }
 
+    const runId = ++pollRunRef.current;
     setLoading(true);
     setMessage('');
 
@@ -268,12 +321,8 @@ export default function GitHubAssessment() {
         `${API_BASE_URL}/github/verify/${encodeURIComponent(sessionId)}/submit`,
         {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            userAnswers: answers,
-          }),
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userAnswers: answers }),
         }
       );
 
@@ -283,31 +332,43 @@ export default function GitHubAssessment() {
       }
 
       if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.message || errData.error || `HTTP ${res.status}`);
       }
 
       const data = await res.json();
+      if (!isActiveRun(runId)) return;
 
+      updateAttemptInfo(data);
       setEvaluation(data.evaluation || null);
-      setAssessmentStatus(data.status || '');
+      setAssessmentStatus(data.status || 'SUBMITTED');
       setScreen('result');
 
-      const submitRunId = ++pollRunRef.current;
       if (!data.kafkaSynced && !data.evaluation) {
-        pollSessionStatus(sessionId, submitRunId);
+        await pollSessionStatus(sessionId, runId);
       }
-
     } catch (err) {
-      console.error('GitHub assessment submission error:', err);
-      setMessage(
-        'Failed to submit assessment. Please try again.'
-      );
+      if (isActiveRun(runId)) {
+        console.error('GitHub assessment submission error:', err);
+        setMessage(err.message || 'Failed to submit assessment. Please try again.');
+      }
     } finally {
-      setLoading(false);
+      if (isActiveRun(runId)) {
+        setLoading(false);
+      }
     }
   }
 
+  function retryCurrentSession() {
+    setMessage('');
+    setEvaluation(null);
+    setCurrentQuestion(0);
+    setScreen('test');
+  }
+
   const question = questions[currentQuestion];
+  const currentOptions = getOptions(question);
+  const isCodingQuestion = question?.type === 'coding';
 
   const progress =
     questions.length > 0
@@ -318,8 +379,18 @@ export default function GitHubAssessment() {
     answers.length > 0 &&
     answers.every((answer) => answer.trim().length > 0);
 
+  const normalizedStatus = String(assessmentStatus || '').toUpperCase();
+  const isEvaluating =
+    polling || (normalizedStatus === 'SUBMITTED' && !evaluation);
+  const isErrorState =
+    !isEvaluating && normalizedStatus === 'FAILED' && !evaluation;
   const passed =
-    evaluation?.passed ?? assessmentStatus === 'PASSED';
+    !isEvaluating && (evaluation?.passed ?? normalizedStatus === 'PASSED');
+  const canRetry =
+    !isEvaluating &&
+    !passed &&
+    normalizedStatus === 'PENDING_QUIZ' &&
+    (attemptInfo.attemptsRemaining ?? 0) > 0;
 
   // ---------------- START SCREEN ----------------
 
@@ -341,8 +412,7 @@ export default function GitHubAssessment() {
             </h1>
 
             <p className="text-slate-600">
-              Answer 3 short-answer questions based on your
-              GitHub repository analysis.
+              Answer 3 questions generated from your GitHub repository analysis.
             </p>
 
             <div className="bg-purple-50 rounded-xl p-4 text-left space-y-2">
@@ -350,10 +420,10 @@ export default function GitHubAssessment() {
                 Assessment Instructions
               </p>
               <ul className="text-sm text-slate-600 list-disc pl-5 space-y-1">
-                <li>Answer all questions in your own words.</li>
-                <li>You can revisit previous questions.</li>
+                <li>Answer all questions based on your repository code.</li>
+                <li>You can revisit previous questions before submitting.</li>
                 <li>All answers will be submitted together.</li>
-                <li>Your repository will be evaluated by the backend.</li>
+                <li>You have up to 3 attempts per verification session.</li>
               </ul>
             </div>
 
@@ -381,18 +451,15 @@ export default function GitHubAssessment() {
       <div className="flex-1 flex items-center justify-center p-6">
         <div className="w-full max-w-xl">
           <div className={card}>
-
             <div className="flex justify-between items-center text-sm font-bold">
               <span className="text-slate-500">
                 Question {currentQuestion + 1} of {questions.length}
               </span>
-
               <span className="text-[#7056ED]">
                 GitHub Assessment
               </span>
             </div>
 
-            {/* Progress Bar */}
             <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
               <div
                 className="h-full bg-[#7056ED] rounded-full transition-all duration-300"
@@ -400,42 +467,75 @@ export default function GitHubAssessment() {
               />
             </div>
 
-            {/* Question */}
             <div className="space-y-3">
               <span className="text-xs font-semibold text-[#7056ED] uppercase tracking-wide">
-                Short Answer Question
+                {getTypeLabel(question, Boolean(currentOptions))}
               </span>
 
-              <h2 className="text-xl font-bold text-slate-800 leading-relaxed">
+              <h2 className="text-xl font-bold text-slate-800 leading-relaxed whitespace-pre-wrap">
                 {getQuestionText(question)}
               </h2>
+
+              {question.referencedFile && (
+                <p className="text-xs font-mono text-slate-500">
+                  Referenced file: {question.referencedFile}
+                </p>
+              )}
             </div>
 
-            {/* Answer Input */}
             <div className="space-y-2">
               <label className="text-sm font-semibold text-slate-700">
                 Your Answer
               </label>
 
-              <textarea
-                value={answers[currentQuestion] || ''}
-                onChange={(e) => updateAnswer(e.target.value)}
-                placeholder="Write your answer here..."
-                rows={7}
-                disabled={loading}
-                className="w-full resize-y rounded-xl border border-slate-200 p-4 text-sm text-slate-700 outline-none focus:border-[#7056ED] focus:ring-2 focus:ring-purple-100 transition"
-              />
-
-              <p className="text-xs text-slate-400 text-right">
-                {answers[currentQuestion]?.length || 0} characters
-              </p>
+              {currentOptions ? (
+                <div className="space-y-2">
+                  {currentOptions.map(({ key, text }) => {
+                    const selected = answers[currentQuestion] === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        disabled={loading}
+                        onClick={() => updateAnswer(key)}
+                        className={`w-full rounded-xl border p-3 text-left text-sm cursor-pointer transition-colors ${
+                          selected
+                            ? 'border-[#7056ED] bg-purple-50 text-slate-900'
+                            : 'border-slate-200 hover:border-[#7056ED]'
+                        }`}
+                      >
+                        <b>{key}.</b> {text}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <>
+                  <textarea
+                    value={answers[currentQuestion] || ''}
+                    onChange={(e) => updateAnswer(e.target.value)}
+                    placeholder={
+                      isCodingQuestion
+                        ? 'Write your code here...'
+                        : 'Write your answer here...'
+                    }
+                    rows={isCodingQuestion ? 9 : 7}
+                    disabled={loading}
+                    className={`w-full resize-y rounded-xl border border-slate-200 p-4 text-sm text-slate-700 outline-none focus:border-[#7056ED] focus:ring-2 focus:ring-purple-100 transition ${
+                      isCodingQuestion ? 'font-mono bg-slate-50' : ''
+                    }`}
+                  />
+                  <p className="text-xs text-slate-400 text-right">
+                    {answers[currentQuestion]?.length || 0} characters
+                  </p>
+                </>
+              )}
             </div>
 
             {message && (
               <p className="text-sm text-red-500">{message}</p>
             )}
 
-            {/* Navigation */}
             <div className="flex items-center justify-between gap-3">
               <button
                 onClick={previousQuestion}
@@ -457,7 +557,7 @@ export default function GitHubAssessment() {
             </div>
 
             <p className="text-center text-xs text-slate-400">
-              Your answers are saved automatically as you type.
+              Your answers are kept while you move between questions.
             </p>
           </div>
         </div>
@@ -472,7 +572,6 @@ export default function GitHubAssessment() {
       <div className="flex-1 flex items-center justify-center p-6">
         <div className="w-full max-w-xl">
           <div className={card}>
-
             <h1 className="text-2xl font-extrabold">
               Review Your Answers
             </h1>
@@ -498,7 +597,7 @@ export default function GitHubAssessment() {
                         setMessage('');
                         setScreen('test');
                       }}
-                      className="text-xs font-semibold text-[#7056ED] hover:underline"
+                      className="text-xs font-semibold text-[#7056ED] hover:underline cursor-pointer"
                     >
                       Edit Answer
                     </button>
@@ -552,84 +651,126 @@ export default function GitHubAssessment() {
       <div className="flex-1 flex items-center justify-center p-6">
         <div className="w-full max-w-xl">
           <div className={`${card} text-center`}>
+            {isEvaluating ? (
+              <>
+                <div className="mx-auto flex items-center justify-center w-16 h-16 rounded-full bg-purple-50 text-[#7056ED]">
+                  <div className="h-8 w-8 animate-spin rounded-full border-4 border-[#7056ED] border-t-transparent" />
+                </div>
 
-            <div
-              className={`mx-auto flex items-center justify-center w-16 h-16 rounded-full text-3xl ${
-                passed
-                  ? 'bg-emerald-50 text-emerald-600'
-                  : 'bg-rose-50 text-rose-600'
-              }`}
-            >
-              {passed ? '✓' : '✕'}
-            </div>
+                <h1 className="text-2xl font-extrabold">
+                  Evaluating Your Answers...
+                </h1>
 
-            <h1 className="text-3xl font-extrabold">
-              Assessment Completed!
-            </h1>
-
-            <span
-              className={`inline-flex mx-auto rounded-full px-4 py-1.5 text-sm font-bold ${
-                passed
-                  ? 'bg-emerald-50 text-emerald-600'
-                  : 'bg-rose-50 text-rose-600'
-              }`}
-            >
-              {passed ? 'PASSED' : 'NOT PASSED'}
-            </span>
-
-            <div className="py-4">
-              <p className="text-sm text-slate-500">
-                Your Assessment Score
-              </p>
-
-              <div className="text-5xl font-black text-[#7056ED] mt-2">
-                {evaluation?.score ?? '--'}
-                {evaluation?.score !== undefined ? '%' : ''}
-              </div>
-            </div>
-
-            {evaluation?.feedback && (
-              <div className="rounded-xl bg-purple-50 p-4 text-left space-y-2">
-                <p className="font-bold text-sm text-slate-800">
-                  Feedback
+                <p className="text-sm text-slate-500">
+                  Your submission is being graded. This usually takes a few seconds.
                 </p>
+              </>
+            ) : (
+              <>
+                <div
+                  className={`mx-auto flex items-center justify-center w-16 h-16 rounded-full text-3xl ${
+                    passed
+                      ? 'bg-emerald-50 text-emerald-600'
+                      : 'bg-rose-50 text-rose-600'
+                  }`}
+                >
+                  {passed ? '✓' : '✕'}
+                </div>
 
-                {Array.isArray(evaluation.feedback) ? (
-                  <ul className="list-disc pl-5 text-sm text-slate-600 space-y-1">
-                    {evaluation.feedback.map((item, index) => (
-                      <li key={index}>{item}</li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="text-sm text-slate-600">
-                    {evaluation.feedback}
+                <h1 className="text-3xl font-extrabold">
+                  {isErrorState ? 'Evaluation Failed' : 'Assessment Completed!'}
+                </h1>
+
+                <span
+                  className={`inline-flex mx-auto rounded-full px-4 py-1.5 text-sm font-bold ${
+                    passed
+                      ? 'bg-emerald-50 text-emerald-600'
+                      : 'bg-rose-50 text-rose-600'
+                  }`}
+                >
+                  {passed ? 'PASSED' : isErrorState ? 'FAILED' : 'NOT PASSED'}
+                </span>
+
+                {!isErrorState && (
+                  <div className="py-4">
+                    <p className="text-sm text-slate-500">
+                      Your Assessment Score
+                    </p>
+
+                    <div className="text-5xl font-black text-[#7056ED] mt-2">
+                      {evaluation?.score ?? '--'}
+                      {evaluation?.score !== undefined ? '%' : ''}
+                    </div>
+                  </div>
+                )}
+
+                {attemptInfo.attemptsUsed != null && (
+                  <p className="text-xs font-medium text-slate-500">
+                    Attempt {attemptInfo.attemptsUsed}
+                    {attemptInfo.maxAttempts != null ? ` of ${attemptInfo.maxAttempts}` : ''}
+                    {attemptInfo.attemptsRemaining != null && !passed
+                      ? ` (${attemptInfo.attemptsRemaining} remaining)`
+                      : ''}
                   </p>
                 )}
-              </div>
+
+                {message && (
+                  <p className="text-sm text-red-500">{message}</p>
+                )}
+
+                {evaluation?.feedback && (
+                  <div className="rounded-xl bg-purple-50 p-4 text-left space-y-2">
+                    <p className="font-bold text-sm text-slate-800">
+                      Feedback
+                    </p>
+
+                    {Array.isArray(evaluation.feedback) ? (
+                      <ul className="list-disc pl-5 text-sm text-slate-600 space-y-1">
+                        {evaluation.feedback.map((item, index) => (
+                          <li key={index}>{item}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-sm text-slate-600">
+                        {evaluation.feedback}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap justify-center gap-3">
+                  {canRetry && (
+                    <button
+                      onClick={retryCurrentSession}
+                      className={button}
+                    >
+                      Try Again ({attemptInfo.attemptsRemaining} left)
+                    </button>
+                  )}
+
+                  <button
+                    onClick={() => navigate(`/roadmap?track=${encodeURIComponent(track)}`)}
+                    className={canRetry ? secondaryButton : button}
+                  >
+                    View Roadmap
+                  </button>
+
+                  <button
+                    onClick={() => navigate('/dashboard')}
+                    className={secondaryButton}
+                  >
+                    Dashboard
+                  </button>
+
+                  <button
+                    onClick={() => navigate('/skills')}
+                    className={secondaryButton}
+                  >
+                    Skill Graph
+                  </button>
+                </div>
+              </>
             )}
-
-            <div className="flex flex-wrap justify-center gap-3">
-              <button
-                onClick={() => navigate(`/roadmap?track=${encodeURIComponent(track)}`)}
-                className={button}
-              >
-                View Roadmap
-              </button>
-
-              <button
-                onClick={() => navigate('/dashboard')}
-                className={secondaryButton}
-              >
-                Dashboard
-              </button>
-
-              <button
-                onClick={() => navigate('/skills')}
-                className={secondaryButton}
-              >
-                Skill Graph
-              </button>
-            </div>
           </div>
         </div>
       </div>

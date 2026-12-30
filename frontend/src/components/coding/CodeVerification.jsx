@@ -4,8 +4,8 @@ import { API_BASE_URL } from "../../api/config";
 import { apiFetch, clearAuthSession } from "../../api/auth";
 
 const POLL_INTERVAL_MS = 1500;
-const MAX_START_POLLS = 30;
-const MAX_SUBMIT_POLLS = 20;
+const MAX_START_POLLS = 40;
+const MAX_SUBMIT_POLLS = 40;
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -47,6 +47,7 @@ export default function CodeVerification() {
   const [answers, setAnswers] = useState([]);
   const [result, setResult] = useState(null);
   const [status, setStatus] = useState(null);
+  const [polling, setPolling] = useState(false);
   const [loading, setLoading] = useState(true);
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState("");
@@ -185,13 +186,30 @@ export default function CodeVerification() {
   const syncStatus = useCallback(
     async (id) => {
       const runId = ++pollRunRef.current;
-      for (let attempt = 0; attempt < MAX_SUBMIT_POLLS; attempt++) {
-        const current = await call(`/github/verify/sessions/${encodeURIComponent(id)}/status`).catch(() => null);
-        if (!isActiveRun(runId)) return;
-        if (current) setStatus(current);
-        if (current?.kafkaSynced) break;
-        await delay(POLL_INTERVAL_MS);
-        if (!isActiveRun(runId)) return;
+      setPolling(true);
+      try {
+        for (let attempt = 0; attempt < MAX_SUBMIT_POLLS; attempt++) {
+          await delay(POLL_INTERVAL_MS);
+          if (!isActiveRun(runId)) return;
+
+          const current = await call(`/github/verify/sessions/${encodeURIComponent(id)}/status`);
+          if (!isActiveRun(runId) || !current) return;
+
+          setStatus(current);
+          if (current.errorMessage) setError(current.errorMessage);
+          if (current.kafkaSynced && current.status !== "SUBMITTED") return;
+        }
+        if (isActiveRun(runId)) {
+          setError("Verification is taking longer than expected. Please check back shortly.");
+        }
+      } catch (err) {
+        if (isActiveRun(runId)) {
+          setError(err.message || "Failed to fetch verification status.");
+        }
+      } finally {
+        if (isActiveRun(runId)) {
+          setPolling(false);
+        }
       }
     },
     [call, isActiveRun]
@@ -214,7 +232,9 @@ export default function CodeVerification() {
       });
       if (!data) return;
       setResult(data);
-      syncStatus(sessionId);
+      if (!data.kafkaSynced && !data.evaluation) {
+        await syncStatus(sessionId);
+      }
     } catch (err) {
       setError(err.message || "Code verification failed.");
     } finally {
@@ -232,8 +252,17 @@ export default function CodeVerification() {
     "rounded-full bg-slate-100 px-6 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer";
 
   const evaluation = status?.evaluation || result?.evaluation || {};
-  const displayStatus = status?.status || result?.status;
-  const passed = evaluation.passed ?? displayStatus === "PASSED";
+  const displayStatus = String(status?.status || result?.status || "").toUpperCase();
+  const attemptsUsed = status?.attemptsUsed ?? result?.attemptsUsed;
+  const maxAttempts = status?.maxAttempts ?? result?.maxAttempts;
+  const attemptsRemaining = status?.attemptsRemaining ?? result?.attemptsRemaining;
+  const isEvaluating = polling || (displayStatus === "SUBMITTED" && evaluation.passed == null);
+  const passed = !isEvaluating && (evaluation.passed ?? displayStatus === "PASSED");
+  const canRetry =
+    !isEvaluating &&
+    !passed &&
+    displayStatus === "PENDING_QUIZ" &&
+    (attemptsRemaining ?? 0) > 0;
 
   return (
     <div className="mx-auto max-w-3xl space-y-4 p-6">
@@ -278,15 +307,35 @@ export default function CodeVerification() {
         <div className={`${card} space-y-4 text-center`}>
           <span
             className={`inline-block rounded-full px-3.5 py-1 text-xs font-bold ${
-              passed ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"
+              isEvaluating
+                ? "bg-violet-100 text-violet-700"
+                : passed
+                  ? "bg-emerald-100 text-emerald-700"
+                  : "bg-rose-100 text-rose-700"
             }`}
           >
-            {passed ? "Passed" : displayStatus === "FAILED" ? "Not Passed" : displayStatus || "Submitted"}
+            {isEvaluating
+              ? "Evaluating..."
+              : passed
+                ? "Passed"
+                : displayStatus === "FAILED"
+                  ? "Not Passed"
+                  : displayStatus || "Submitted"}
           </span>
-          <h1 className="text-2xl font-extrabold text-slate-800">Code Verification Result</h1>
-          {evaluation.score != null && (
+          <h1 className="text-2xl font-extrabold text-slate-800">
+            {isEvaluating ? "Evaluating Your Answers..." : "Code Verification Result"}
+          </h1>
+          {!isEvaluating && evaluation.score != null && (
             <p className="text-4xl font-black text-violet-600">{evaluation.score}%</p>
           )}
+          {attemptsUsed != null && (
+            <p className="text-xs font-medium text-slate-500">
+              Attempt {attemptsUsed}
+              {maxAttempts != null ? ` of ${maxAttempts}` : ""}
+              {attemptsRemaining != null && !passed ? ` (${attemptsRemaining} remaining)` : ""}
+            </p>
+          )}
+          {error && <p className="text-sm font-medium text-red-600">{error}</p>}
           {status?.skillStatus && (
             <p className="text-sm text-slate-600">
               Skill status: <span className="font-semibold">{status.skillStatus}</span>
@@ -300,16 +349,31 @@ export default function CodeVerification() {
             </ul>
           )}
           <div className="flex flex-wrap justify-center gap-3 pt-2">
+            {canRetry && (
+              <button
+                type="button"
+                onClick={() => {
+                  setResult(null);
+                  setStatus(null);
+                  setError("");
+                }}
+                className={primaryBtn}
+              >
+                Try Again ({attemptsRemaining} left)
+              </button>
+            )}
             <button
               type="button"
               onClick={() => navigate(`/roadmap?track=${encodeURIComponent(track)}`)}
-              className={primaryBtn}
+              className={canRetry ? secondaryBtn : primaryBtn}
             >
               Back to Roadmap
             </button>
-            <button type="button" onClick={startTest} className={secondaryBtn}>
-              Retake Test
-            </button>
+            {!canRetry && !isEvaluating && (
+              <button type="button" onClick={startTest} className={secondaryBtn}>
+                Retake Test
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -331,6 +395,11 @@ export default function CodeVerification() {
                   )}
                 </div>
                 <p className="whitespace-pre-wrap text-sm text-slate-700">{questionText(question)}</p>
+                {question.referencedFile && (
+                  <p className="text-xs font-mono text-slate-500">
+                    Referenced file: {question.referencedFile}
+                  </p>
+                )}
 
                 {options?.length ? (
                   <div className="space-y-2">
