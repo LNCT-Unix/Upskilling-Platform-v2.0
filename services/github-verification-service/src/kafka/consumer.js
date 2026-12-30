@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import kafka, { ensureTopicsExist } from "./client.js";
 import TOPICS from "./topics.js";
 import { publishEvent, publishRaw } from "./producer.js";
@@ -15,11 +16,11 @@ const consumer = kafka.consumer({
 
 async function publishFailure(
   deps,
-  { dltTopic, replyTopic, key, eventType, dltPayload, payload, requestId, errorMessage }
+  { dltTopic, replyTopic, key, eventType, dltPayload, payload, requestId, errorMessage, skipReply = false }
 ) {
   await deps.publishEvent(dltTopic, key, eventType, dltPayload);
 
-  if (requestId || payload?.sessionId) {
+  if (!skipReply && (requestId || payload?.sessionId)) {
     await deps.publishRaw(
       replyTopic,
       key,
@@ -33,7 +34,13 @@ async function publishFailure(
           topicOrMilestone: payload?.topicOrMilestone,
           status: "FAILED",
         },
-        { attemptsRemaining: 0, verification: null, questions: [], errorMessage }
+        {
+          eventId: crypto.randomUUID(),
+          attemptsRemaining: 0,
+          verification: null,
+          questions: [],
+          errorMessage,
+        }
       )
     );
   }
@@ -76,6 +83,7 @@ async function handleSubmissionMessage({ partition, event, payload, deps }) {
       TOPICS.GITHUB_VERIFICATION_COMPLETED,
       session.userId,
       buildSessionEvent(session, {
+        eventId: crypto.randomUUID(),
         submissionId,
         passed,
         evaluation,
@@ -92,6 +100,8 @@ async function handleSubmissionMessage({ partition, event, payload, deps }) {
       payload: { ...payload, userId, sessionId },
       requestId: submissionId,
       errorMessage: err.message,
+      // Do not emit a FAILED reply for unauthorized cross-user submission attempts
+      skipReply: err?.statusCode === 403,
     });
   }
 }
@@ -174,6 +184,7 @@ export async function handleKafkaMessage(
       TOPICS.GITHUB_VERIFICATION_QUESTIONS_GENERATED,
       session.userId,
       buildSessionEvent(session, {
+        eventId: crypto.randomUUID(),
         requestId: session.requestId || requestId,
         verification: session.verification,
         questions: safeQuestions,

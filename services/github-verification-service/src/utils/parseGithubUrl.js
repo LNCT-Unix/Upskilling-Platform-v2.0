@@ -6,7 +6,13 @@ export function parseGithubUrl(repoUrl) {
   const trimmed = repoUrl.trim();
   let pathPart = trimmed;
 
-  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+  const sshMatch = trimmed.match(/^git@([^:]+):([^/]+)\/(.+)$/i);
+  if (sshMatch) {
+    if (sshMatch[1].toLowerCase() !== "github.com") {
+      throw new Error("Only github.com URLs are supported");
+    }
+    pathPart = `${sshMatch[2]}/${sshMatch[3]}`;
+  } else if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
     const parsed = new URL(trimmed);
     if (parsed.hostname !== "github.com" && parsed.hostname !== "www.github.com") {
       throw new Error("Only github.com URLs are supported");
