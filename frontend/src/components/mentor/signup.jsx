@@ -40,7 +40,9 @@ export default function MentorSignup() {
     if (status === 409) {
       if (lower.includes("already registered as a mentor") || lower.includes("already exists")) {
         return {
-          message: rawMessage || "An account with this email is already registered as a mentor.",
+          message:
+            rawMessage ||
+            "An account with this email already exists. Log in to your existing account and activate Mentor access from your Profile.",
           fields: {},
           loginHint: true,
         };

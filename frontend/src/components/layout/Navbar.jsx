@@ -2,10 +2,11 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { User } from "lucide-react";
 import logo from "../../assets/octobyte-logo.jpeg";
 import {
+  canSwitchRoles,
   getCurrentUser,
-  hasRole,
   isAuthenticated,
   logoutSession,
+  setActiveRole,
 } from "../../api/auth";
 
 const NAV_ITEMS = [
@@ -20,9 +21,7 @@ export default function Navbar() {
   const navigate = useNavigate();
   const loggedIn = isAuthenticated();
   const currentUser = getCurrentUser();
-  const isUser = hasRole(currentUser, "USER");
-  const isMentor = hasRole(currentUser, "MENTOR");
-  const isDualRole = isUser && isMentor;
+  const showRoleSwitcher = canSwitchRoles(currentUser);
   const isMentorExperience = location.pathname.startsWith("/mentor");
   const profilePath = isMentorExperience ? "/mentor/profile" : "/profile";
   const isProfileActive =
@@ -73,7 +72,7 @@ export default function Navbar() {
         )}
 
         <div className="flex items-center gap-3">
-          {loggedIn && isDualRole && (
+          {loggedIn && showRoleSwitcher && (
             <div
               role="group"
               aria-label="Experience switcher"
@@ -81,7 +80,10 @@ export default function Navbar() {
             >
               <button
                 type="button"
-                onClick={() => navigate("/dashboard")}
+                onClick={() => {
+                  setActiveRole("USER");
+                  navigate("/dashboard");
+                }}
                 className={`rounded-full px-3 py-1.5 transition-colors cursor-pointer ${
                   !isMentorExperience
                     ? "bg-white text-violet-700 shadow-sm"
@@ -92,7 +94,10 @@ export default function Navbar() {
               </button>
               <button
                 type="button"
-                onClick={() => navigate("/mentor/dashboard")}
+                onClick={() => {
+                  setActiveRole("MENTOR");
+                  navigate("/mentor/dashboard");
+                }}
                 className={`rounded-full px-3 py-1.5 transition-colors cursor-pointer ${
                   isMentorExperience
                     ? "bg-white text-violet-700 shadow-sm"

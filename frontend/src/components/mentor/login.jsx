@@ -62,8 +62,9 @@ export default function MentorLogin() {
         return;
       }
 
-      setAuthSession(null, mentor);
+      setAuthSession(null, { ...mentor, activeRole: "MENTOR" });
       setSuccess(true);
+      navigate("/mentor/dashboard");
     } catch {
       setError("Unable to reach the server. Please check your network connection and try again.");
     } finally {

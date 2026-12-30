@@ -57,8 +57,17 @@ public class MentorService {
         if (!user.hasRole(Role.MENTOR)) {
             user.addRole(Role.MENTOR);
             user.setUpdatedAt(Instant.now());
-            user = userRepository.saveAndFlush(user);
-            roleAdded = true;
+            try {
+                user = userRepository.saveAndFlush(user);
+                roleAdded = true;
+            } catch (DataIntegrityViolationException ex) {
+                User reloaded = userRepository.findByEmail(user.getEmail()).orElse(null);
+                if (reloaded != null && reloaded.hasRole(Role.MENTOR)) {
+                    user = reloaded;
+                } else {
+                    throw ex;
+                }
+            }
         }
 
         ProfileResult profileResult = ensureProfileExists(user);

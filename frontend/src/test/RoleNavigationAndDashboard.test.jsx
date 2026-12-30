@@ -6,6 +6,7 @@ import Login from "../components/auth/Login";
 import Navbar from "../components/layout/Navbar";
 import MentorDashboard from "../components/mentor/MentorDashboard";
 import MentorProfile from "../components/mentor/MentorProfile";
+import Profile from "../components/profile/profile";
 import { getCurrentUser, setAuthSession } from "../api/auth";
 
 describe("Phase 4: Role-Based Navigation, Mentor Activation & Dashboard Integration", () => {
@@ -46,7 +47,7 @@ describe("Phase 4: Role-Based Navigation, Mentor Activation & Dashboard Integrat
     expect(screen.getByText("Student Dashboard")).toBeInTheDocument();
     unmount1();
 
-    // MENTOR-only cannot access /dashboard -> redirected to /mentor/dashboard
+    // MENTOR account also has access to Learner /dashboard without separate USER registration
     setAuthSession(null, { id: "m-1", email: "m@example.com", roles: ["MENTOR"] });
     const { unmount: unmount2 } = render(
       <MemoryRouter initialEntries={["/dashboard"]}>
@@ -58,7 +59,7 @@ describe("Phase 4: Role-Based Navigation, Mentor Activation & Dashboard Integrat
         </Routes>
       </MemoryRouter>
     );
-    expect(screen.getByText("Mentor Dashboard")).toBeInTheDocument();
+    expect(screen.getByText("Student Dashboard")).toBeInTheDocument();
     unmount2();
 
     // Dual-role USER + MENTOR can access both
@@ -89,8 +90,25 @@ describe("Phase 4: Role-Based Navigation, Mentor Activation & Dashboard Integrat
     expect(screen.getByText("Profile Page")).toBeInTheDocument();
   });
 
-  it("shows experience switcher only for dual-role users and switches without mutating roles", () => {
-    setAuthSession(null, { id: "d-1", email: "d@example.com", roles: ["USER", "MENTOR"] });
+  it("shows experience switcher for MENTOR and dual-role users, updates activeRole without mutating roles, and hides for USER-only", () => {
+    setAuthSession(null, { id: "m-1", email: "m@example.com", roles: ["MENTOR"], activeRole: "MENTOR" });
+    const { unmount: unmountMentor } = render(
+      <MemoryRouter initialEntries={["/mentor/dashboard"]}>
+        <Navbar />
+        <Routes>
+          <Route path="/dashboard" element={<div>Student Dashboard</div>} />
+          <Route path="/mentor/dashboard" element={<div>Mentor Dashboard</div>} />
+        </Routes>
+      </MemoryRouter>
+    );
+    expect(screen.getByRole("group", { name: "Experience switcher" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Learner" }));
+    expect(screen.getByText("Student Dashboard")).toBeInTheDocument();
+    expect(getCurrentUser().activeRole).toBe("USER");
+    expect(getCurrentUser().roles).toEqual(["MENTOR"]);
+    unmountMentor();
+
+    setAuthSession(null, { id: "d-1", email: "d@example.com", roles: ["USER", "MENTOR"], activeRole: "USER" });
 
     render(
       <MemoryRouter initialEntries={["/dashboard"]}>
@@ -107,7 +125,43 @@ describe("Phase 4: Role-Based Navigation, Mentor Activation & Dashboard Integrat
     fireEvent.click(mentorBtn);
 
     expect(screen.getByText("Mentor Dashboard")).toBeInTheDocument();
+    expect(getCurrentUser().activeRole).toBe("MENTOR");
     expect(getCurrentUser().roles).toEqual(["USER", "MENTOR"]);
+  });
+
+  it("promotes authenticated USER to USER + MENTOR via Profile and shows role switcher immediately", async () => {
+    setAuthSession(null, { id: "u-1", email: "u@example.com", fullName: "Learner One", roles: ["USER"], activeRole: "USER" });
+    global.fetch = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        userId: "u-1",
+        email: "u@example.com",
+        roles: ["USER", "MENTOR"],
+        roleAdded: true,
+        profileCreated: true,
+        profile: { mentorKey: "MNT-PROMO123", active: true },
+        message: "Mentor capability activated for your account.",
+      }),
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/profile"]}>
+        <Navbar />
+        <Routes>
+          <Route path="/profile" element={<Profile />} />
+          <Route path="/mentor/dashboard" element={<div>Mentor Dashboard</div>} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByRole("group", { name: "Experience switcher" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Become a Mentor" }));
+
+    expect(await screen.findByText("Mentor Dashboard")).toBeInTheDocument();
+    expect(getCurrentUser().roles).toEqual(["USER", "MENTOR"]);
+    expect(getCurrentUser().activeRole).toBe("MENTOR");
+    expect(screen.getByRole("group", { name: "Experience switcher" })).toBeInTheDocument();
   });
 
   it("does not show Become a Mentor in USER navbar and routes Profile based on active experience", async () => {

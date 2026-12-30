@@ -292,12 +292,21 @@ public class AuthService {
             );
         }
 
-        Role activeRole = expectedRole != null ? expectedRole : user.resolvePrimaryRole();
+        Role activeRole;
+        if (expectedRole != null) {
+            activeRole = expectedRole;
+        } else if (user.hasRole(Role.USER)) {
+            // Promoted USER + MENTOR and USER-only accounts land on learner dashboard on normal login
+            activeRole = Role.USER;
+        } else {
+            activeRole = user.resolvePrimaryRole();
+        }
         return createAuthResponse(user, activeRole, userAgent, ipAddress);
     }
 
     private AuthResponse createAuthResponse(User user, String userAgent, String ipAddress) {
-        return createAuthResponse(user, user.resolvePrimaryRole(), userAgent, ipAddress);
+        Role defaultActive = user.hasRole(Role.USER) ? Role.USER : user.resolvePrimaryRole();
+        return createAuthResponse(user, defaultActive, userAgent, ipAddress);
     }
 
     private AuthResponse createAuthResponse(User user, Role activeRole, String userAgent, String ipAddress) {
@@ -315,6 +324,7 @@ public class AuthService {
                         user.getEmail(),
                         user.getFullName(),
                         user.getUsername(),
+                        user.resolvePrimaryRole(),
                         activeRole,
                         user.getEffectiveRoles()
                 )

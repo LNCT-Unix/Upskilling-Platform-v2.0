@@ -68,7 +68,9 @@ function Login() {
       }
 
       // Store user information (JWT is in HttpOnly cookie)
-      setAuthSession(null, user);
+      const activeRole =
+        hasRole(user, "MENTOR") && !hasRole(user, "USER") ? "MENTOR" : "USER";
+      setAuthSession(null, { ...user, activeRole });
 
       setSuccess(true);
       if (hasRole(user, "MENTOR") && !hasRole(user, "USER")) {

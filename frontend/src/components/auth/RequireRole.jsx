@@ -1,5 +1,5 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom";
-import { getCurrentUser, hasRole, isAuthenticated } from "../../api/auth";
+import { getCurrentUser, hasLearnerAccess, hasRole, isAuthenticated } from "../../api/auth";
 
 export default function RequireRole({ allowedRoles, loginPath = "/login" }) {
   const location = useLocation();
@@ -11,7 +11,9 @@ export default function RequireRole({ allowedRoles, loginPath = "/login" }) {
   }
 
   if (Array.isArray(allowedRoles) && allowedRoles.length > 0) {
-    const authorized = allowedRoles.some((role) => hasRole(user, role));
+    const authorized = allowedRoles.some((role) =>
+      role === "USER" ? hasLearnerAccess(user) : hasRole(user, role)
+    );
     if (!authorized) {
       if (hasRole(user, "MENTOR")) {
         return <Navigate to="/mentor/dashboard" replace />;

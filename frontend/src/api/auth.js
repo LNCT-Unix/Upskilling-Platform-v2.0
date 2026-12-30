@@ -46,10 +46,16 @@ export function normalizeUser(user) {
     )
   );
 
-  return {
+  const normalized = {
     ...user,
     roles,
   };
+
+  if (typeof user.activeRole === "string" && user.activeRole.trim() !== "") {
+    normalized.activeRole = user.activeRole.trim().toUpperCase();
+  }
+
+  return normalized;
 }
 
 export function hasRole(user, role) {
@@ -58,6 +64,44 @@ export function hasRole(user, role) {
   }
   const normalized = normalizeUser(user);
   return normalized ? normalized.roles.includes(role.trim().toUpperCase()) : false;
+}
+
+export function hasLearnerAccess(user) {
+  return hasRole(user, "USER") || hasRole(user, "MENTOR");
+}
+
+export function canSwitchRoles(user) {
+  return hasRole(user, "MENTOR");
+}
+
+export function getActiveRole(user) {
+  const normalized = normalizeUser(user);
+  if (!normalized) return null;
+  if (
+    normalized.activeRole &&
+    (normalized.roles.includes(normalized.activeRole) ||
+      (normalized.activeRole === "USER" && hasLearnerAccess(normalized)))
+  ) {
+    return normalized.activeRole;
+  }
+  if (hasRole(normalized, "MENTOR") && !hasRole(normalized, "USER")) {
+    return "MENTOR";
+  }
+  if (hasRole(normalized, "USER")) {
+    return "USER";
+  }
+  return normalized.roles[0] || null;
+}
+
+export function setActiveRole(role) {
+  const current = getCurrentUser();
+  if (!current || typeof role !== "string" || role.trim() === "") {
+    return current;
+  }
+  const nextRole = role.trim().toUpperCase();
+  const updated = { ...current, activeRole: nextRole };
+  localStorage.setItem(USER_KEY, JSON.stringify(updated));
+  return updated;
 }
 
 export function getCurrentUser() {
@@ -74,6 +118,16 @@ export function setAuthSession(_token, user) {
   if (user) {
     const normalized = normalizeUser(user);
     if (normalized) {
+      if (!normalized.activeRole) {
+        const existing = getCurrentUser();
+        if (
+          existing?.activeRole &&
+          (normalized.roles.includes(existing.activeRole) ||
+            (existing.activeRole === "USER" && hasLearnerAccess(normalized)))
+        ) {
+          normalized.activeRole = existing.activeRole;
+        }
+      }
       localStorage.setItem(USER_KEY, JSON.stringify(normalized));
     }
   }

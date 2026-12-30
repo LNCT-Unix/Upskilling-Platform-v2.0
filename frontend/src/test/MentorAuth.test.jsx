@@ -104,6 +104,7 @@ describe("Mentor Authentication & Landing Navigation", () => {
       <MemoryRouter initialEntries={["/mentor/login"]}>
         <Routes>
           <Route path="/mentor/login" element={<MentorLogin />} />
+          <Route path="/mentor/dashboard" element={<div>Mentor Dashboard Target</div>} />
           <Route path="/mentor/signup" element={<MentorSignup />} />
         </Routes>
       </MemoryRouter>
@@ -125,7 +126,7 @@ describe("Mentor Authentication & Landing Navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Login" }));
 
     await waitFor(() => {
-      expect(screen.getByText("Mentor login successful")).toBeInTheDocument();
+      expect(screen.getByText("Mentor Dashboard Target")).toBeInTheDocument();
     });
     expect(global.fetch).toHaveBeenCalledWith(
       "/api/auth/mentor/login",
@@ -138,6 +139,7 @@ describe("Mentor Authentication & Landing Navigation", () => {
     expect(JSON.parse(localStorage.getItem("user"))).toMatchObject({
       email: "mentor@example.com",
       role: "MENTOR",
+      activeRole: "MENTOR",
       roles: ["MENTOR"],
     });
 

@@ -12,6 +12,7 @@ import com.aiupskillingplatform.dto.auth.SessionResponse;
 import com.aiupskillingplatform.dto.auth.UserResponse;
 import com.aiupskillingplatform.dto.auth.VerifyEmailRequest;
 import com.aiupskillingplatform.entities.User;
+import com.aiupskillingplatform.enums.Role;
 import com.aiupskillingplatform.enums.UserStatus;
 import com.aiupskillingplatform.repositories.UserRepository;
 import com.aiupskillingplatform.security.JwtAuthenticationFilter;
@@ -88,12 +89,14 @@ public class AuthController {
     }
 
     private UserResponse toUserResponse(User user) {
+        Role defaultActive = user.hasRole(Role.USER) ? Role.USER : user.resolvePrimaryRole();
         return new UserResponse(
                 user.getId(),
                 user.getEmail(),
                 user.getFullName(),
                 user.getUsername(),
                 user.resolvePrimaryRole(),
+                defaultActive,
                 user.getEffectiveRoles()
         );
     }

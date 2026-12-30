@@ -431,7 +431,35 @@ class AuthServiceOtpIntegrationTest {
         );
         assertEquals("unified-mentor-jwt", unifiedMentorLogin.accessToken());
         assertEquals(Role.MENTOR, unifiedMentorLogin.user().role());
+        assertEquals(Role.MENTOR, unifiedMentorLogin.user().activeRole());
         assertTrue(unifiedMentorLogin.user().roles().contains(Role.MENTOR));
+    }
+
+    @Test
+    void promotedDualRoleUser_normalLoginSetsUserActiveRole_mentorLoginSetsMentorActiveRole() {
+        User dualRole = userWith("dual@example.com", Role.USER, true, "Correct123!");
+        dualRole.addRole(Role.MENTOR);
+        when(userRepository.findByEmail("dual@example.com")).thenReturn(Optional.of(dualRole));
+
+        UUID sid1 = UUID.randomUUID();
+        UUID sid2 = UUID.randomUUID();
+        when(userSessionService.createSession(eq(dualRole), any(), any()))
+                .thenReturn(new UserSessionService.CreatedSession(sid1, sid1 + ".s1"))
+                .thenReturn(new UserSessionService.CreatedSession(sid2, sid2 + ".s2"));
+        when(jwtService.generateAccessToken(dualRole, sid1)).thenReturn("jwt-normal");
+        when(jwtService.generateAccessToken(dualRole, sid2)).thenReturn("jwt-mentor");
+
+        AuthResponse normalResp = authService.login(
+                new LoginRequest("dual@example.com", "Correct123!"), "ua", "127.0.0.1"
+        );
+        assertEquals(Role.USER, normalResp.user().activeRole());
+        assertTrue(normalResp.user().roles().containsAll(java.util.Set.of(Role.USER, Role.MENTOR)));
+
+        AuthResponse mentorResp = authService.loginMentor(
+                new LoginRequest("dual@example.com", "Correct123!"), "ua", "127.0.0.1"
+        );
+        assertEquals(Role.MENTOR, mentorResp.user().activeRole());
+        assertTrue(mentorResp.user().roles().containsAll(java.util.Set.of(Role.USER, Role.MENTOR)));
     }
 
     private User userWith(String email, Role role, boolean verified, String rawPassword) {
