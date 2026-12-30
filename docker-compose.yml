@@ -56,14 +56,14 @@ services:
       - kafka
       - mongodb
     restart: unless-stopped
-  revision-roadmap-service:
+  ai-service:
     build:
-      context: ./services/revision-roadmap-service
-    container_name: upskilling-revision-roadmap
+      context: ./services/ai-service
+    container_name: upskilling-ai-service
     ports:
       - "3000:3000"
     env_file:
-      - ./services/revision-roadmap-service/.env
+      - ./services/ai-service/.env
     environment:
       KAFKA_BROKERS: kafka:29092
     depends_on:

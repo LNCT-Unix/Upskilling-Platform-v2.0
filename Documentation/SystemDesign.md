@@ -36,7 +36,7 @@ flowchart TB
     end
 
     subgraph SVC["Internal Microservices (services/)"]
-        RevSvc["revision-roadmap-service (:3000)\nExpress 5 + x-internal-secret\nKafka Consumer/Producer + Swagger"]
+        RevSvc["ai-service (:3000)\nExpress 5 + x-internal-secret\nKafka Consumer/Producer + Swagger"]
         GHVerSvc["github-verification-service (:3002)\nExpress 5 + Octokit + x-internal-secret\nKafka Producer/Consumer + Swagger"]
         CodeExec["code-execution-engine (Scaffolded)\nTypeScript + Express 5 + dockerode\neclipse-temurin:21-jdk Sandbox"]
     end
@@ -97,7 +97,8 @@ Provisioned via `docker-compose.yml` (`apache/kafka:3.9.0` on `:9092`, `kafka-ui
 
 | Pipeline | Topics | Flow |
 | :--- | :--- | :--- |
-| **AI Revision Roadmaps** | `roadmap.revision.requested`, `roadmap.revision.completed`, `roadmap.revision.requested.dlt` | Gateway (`RoadmapKafkaProducer`) emits failed milestone context and returns `202 Accepted` with `requestId`; `revision-roadmap-service` generates targeted recovery plans via Groq (`openai/gpt-oss-20b`), saves to MongoDB (`milestone_adaptations`), and emits flat `COMPLETED` / `FAILED` events consumed by `RoadmapKafkaConsumer` (`RoadmapRevisionStatusStore`). |
+| **AI Revision Roadmaps** | `roadmap.revision.requested`, `roadmap.revision.completed`, `roadmap.revision.requested.dlt` | Gateway (`RoadmapKafkaProducer`) emits failed milestone context and returns `202 Accepted` with `requestId`; `ai-service` generates targeted recovery plans via Groq (`openai/gpt-oss-20b`), saves to MongoDB (`milestone_adaptations`), and emits flat `COMPLETED` / `FAILED` events consumed by `RoadmapKafkaConsumer` (`RoadmapRevisionStatusStore`). |
+| **Mentor AI Content** | `mentor.ai.requested`, `mentor.ai.completed`, `mentor.ai.requested.dlt` | Gateway (`MentorAiKafkaProducer`) queues `SKILLS` / `ASSESSMENTS` jobs; `ai-service` generates draft content via Groq and emits flat `MentorAiCompletedEvent` consumed by `MentorAiKafkaConsumer`. |
 | **GitHub Repo Verification** | `github.verification.completed` (plus `github.verification.requested*`, `questions.generated`, and `submission*` topics in Node service) | Gateway (`GitHubVerificationController` → `GitHubVerificationClient`) proxies `/api/github/verify/start` and `/{sessionId}/submit` to `github-verification-service` (`:3002`); upon terminal evaluation (`PASSED` / `FAILED`), the Node service emits flat `github.verification.completed` events consumed by `GitHubVerificationKafkaConsumer` (`GitHubVerificationStatusStore`) to update session status and `user_skill_mastery` (`MASTERED`) in PostgreSQL. |
 
 ### 2.4 GitHub Code Extraction & Verification Pipeline
@@ -113,7 +114,7 @@ Provisioned via `docker-compose.yml` (`apache/kafka:3.9.0` on `:9092`, `kafka-ui
 ## 3. Data Layer Summary
 
 - **PostgreSQL (`Flyway V1`–`V35`):** Users & multi-device sessions (`users`, `user_sessions`), Skill DAG (`tracks`, `skill_categories`, `skills`, `skill_dependencies`, `user_skill_mastery`), Diagnostics & Milestones (`questions`, `assessment_*`, `milestone_*`), Static Roadmap (`categories`, `steps` linked 1:1 to `skills` via `V30`, `topics`, `resources`, `user_progress`), Coding Practice (`coding_questions`), and GitHub Repo Tracking (`user_track_repositories`).
-- **MongoDB:** `milestone_adaptations` (`revision-roadmap-service`) and `verificationsessions` (`github-verification-service`).
+- **MongoDB:** `milestone_adaptations` (`ai-service`) and `verificationsessions` (`github-verification-service`).
 - **Redis 7:** Ephemeral read-through cache for DAG, roadmap structure, and user auth lookups.
 
 ---

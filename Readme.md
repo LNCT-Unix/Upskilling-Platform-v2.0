@@ -63,7 +63,7 @@ cd Upskilling-Platform-v2.0
 
 ```bash
 cp gateway/src/main/resources/.env.example gateway/src/main/resources/.env
-cp services/revision-roadmap-service/.env.example services/revision-roadmap-service/.env
+cp services/ai-service/.env.example services/ai-service/.env
 cp services/github-verification-service/.env.example services/github-verification-service/.env
 ```
 
@@ -104,8 +104,8 @@ docker compose up -d redis kafka kafka-ui mongodb
 In `services/github-verification-service/.env`, change `MONGODB_URI` host from `mongodb` to `localhost`. Then start each service:
 
 ```bash
-# Terminal 1 — revision-roadmap-service (:3000)
-cd services/revision-roadmap-service
+# Terminal 1 — ai-service (:3000)
+cd services/ai-service
 npm install
 npm run dev
 
@@ -169,7 +169,7 @@ docker run --rm -p 8080:8080 --env-file gateway/src/main/resources/.env octobyte
 | **Docker & Docker Compose** | Running daemon | Redis, Kafka, Kafka UI, MongoDB, Dockerized services, `code-execution-engine` |
 | **Node.js & npm** | Node 24 in service Dockerfiles (`TODO:` confirm minimum local Node version) | `frontend/` and `services/*` |
 | **PostgreSQL** | Local or hosted instance | `gateway/` database |
-| **MongoDB** | Local or hosted, or use `docker-compose.yml` (`mongo:7`) | `revision-roadmap-service`, `github-verification-service` |
+| **MongoDB** | Local or hosted, or use `docker-compose.yml` (`mongo:7`) | `ai-service`, `github-verification-service` |
 | **Groq API key** | Required for AI features | Revision roadmaps & GitHub verification |
 | **cloudflared** | Optional | `run.ps1` public tunnel |
 
@@ -210,8 +210,8 @@ Loaded by `application.properties` via `spring.config.import=optional:classpath:
 | `SPRING_MAIL_PASSWORD` | empty | Optional | SMTP password |
 | `APP_MAIL_FROM` | `no-reply@upskillingplatform.local` | No | Sender address for OTP emails |
 | `INTERNAL_API_KEY` | `my-super-secret-internal-key` | Yes | Shared secret for internal microservices |
-| `ROADMAP_SERVICE_BASE_URL` | `http://localhost:3000` | No | `revision-roadmap-service` URL |
-| `ROADMAP_SERVICE_INTERNAL_SECRET` | `my-super-secret-internal-key` | No | Secret sent to `revision-roadmap-service` |
+| `ROADMAP_SERVICE_BASE_URL` | `http://localhost:3000` | No | `ai-service` URL (legacy env var kept for compatibility) |
+| `ROADMAP_SERVICE_INTERNAL_SECRET` | `my-super-secret-internal-key` | No | Secret sent to `ai-service` |
 | `GITHUB_VERIFICATION_SERVICE_BASE_URL` | `http://localhost:3002` | No | `github-verification-service` URL |
 | `GITHUB_VERIFICATION_SERVICE_INTERNAL_SECRET` | Falls back to `INTERNAL_API_KEY` | No | Secret read by `application.properties` (`.env.example` names it `GITHUB_VERIFICATION_INTERNAL_SECRET`) |
 
@@ -232,7 +232,7 @@ Or with OpenSSL:
 openssl rand -base64 48
 ```
 
-#### Revision Roadmap Service (`services/revision-roadmap-service/.env`)
+#### AI Service (`services/ai-service/.env`)
 
 | Variable | Default / Example | Required | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -244,8 +244,8 @@ openssl rand -base64 48
 | `GROQ_BASE_URL` | `https://api.groq.com/openai/v1` | No | OpenAI-compatible base URL |
 | `PROMPT_VERSION` | `roadmap-v1` (in `.env.example`) | No | Prompt tag (code constant currently uses `milestone-adaptation-v2`) |
 | `KAFKA_BROKERS` | `localhost:9092` | No | Overridden to `kafka:29092` inside `docker-compose.yml` |
-| `KAFKA_CLIENT_ID` | `revision-roadmap-service` | No | Kafka client ID |
-| `KAFKA_GROUP_ID` | `revision-roadmap-group` | No | Kafka consumer group |
+| `KAFKA_CLIENT_ID` | `ai-service` | No | Kafka client ID |
+| `KAFKA_GROUP_ID` | `revision-roadmap-group` | No | Kafka consumer group (kept for offset continuity) |
 | `KAFKAJS_NO_PARTITIONER_WARNING` | `1` | No | Silences KafkaJS partitioner warning |
 
 #### GitHub Verification Service (`services/github-verification-service/.env`)
@@ -473,7 +473,7 @@ Poll `GET /api/github/verify/requests/<request-uuid>/status` until questions are
 
 ### `500 Server misconfigured: INTERNAL_API_KEY missing` or `401 Unauthorized internal request`
 - **Cause:** All three Node.js services require `INTERNAL_API_KEY` and verify the `x-internal-secret` header using constant-time comparison. Also note `.env.example` in `gateway/` uses `GITHUB_VERIFICATION_INTERNAL_SECRET`, while `application.properties` reads `GITHUB_VERIFICATION_SERVICE_INTERNAL_SECRET` (falling back to `INTERNAL_API_KEY`).
-- **Fix:** Set matching `INTERNAL_API_KEY` values in `gateway/`, `services/revision-roadmap-service/`, `services/github-verification-service/`, and (if used) `services/code-execution-engine/`.
+- **Fix:** Set matching `INTERNAL_API_KEY` values in `gateway/`, `services/ai-service/`, `services/github-verification-service/`, and (if used) `services/code-execution-engine/`.
 
 ### `github-verification-service` fails to connect to MongoDB locally
 - **Cause:** `services/github-verification-service/.env.example` sets `MONGODB_URI=mongodb://mongodb:27017/github_verification`, which only resolves inside Docker Compose.
@@ -513,7 +513,7 @@ Poll `GET /api/github/verify/requests/<request-uuid>/status` until questions are
 | Frontend | `cd frontend && npm run dev` | Run Vite dev server (`:5173`) |
 | Frontend build | `cd frontend && npm run build` | Production Vite build |
 | Frontend checks | `cd frontend && npm test && npm run lint` | Run Vitest (`18` test files) and ESLint |
-| Revision service | `cd services/revision-roadmap-service && npm test` | Run Node test runner (`2` test files) |
+| AI service | `cd services/ai-service && npm test` | Run Node test runner (`3` test files) |
 | GitHub service | `cd services/github-verification-service && npm test` | Run Node test runner (`5` test files) |
 | Code runner | `cd services/code-execution-engine && npm test` | Run Node test runner (`1` test file) |
 | Windows launcher | `.\run.ps1 [-Test] [-StopDockerOnExit]` | Start stack + Cloudflare Quick Tunnel |
@@ -597,7 +597,7 @@ Poll `GET /api/github/verify/requests/<request-uuid>/status` until questions are
 | Service | Base URL | Endpoints | Docs |
 | :--- | :--- | :--- | :--- |
 | `gateway` | `http://localhost:8080` | See table above | `/swagger-ui.html` |
-| `revision-roadmap-service` | `http://localhost:3000` | `GET /`, `POST /api/roadmaps/milestone-failed`, `GET /api/roadmaps/adaptations/me`, `PATCH /api/roadmaps/adaptations/:adaptationId/checklist` | `/api-docs` |
+| `ai-service` | `http://localhost:3000` | `GET /`, `GET /health`, `POST /api/roadmaps/milestone-failed`, `GET /api/roadmaps/adaptations/me`, `PATCH /api/roadmaps/adaptations/:adaptationId/checklist`, `POST /api/roadmaps/mentor/skills`, `POST /api/roadmaps/mentor/assessments` | `/api-docs` |
 | `github-verification-service` | `http://localhost:3002` | `GET /`, `POST /api/verify/start`, `GET /api/verify/by-request/:requestId`, `GET /api/verify/:sessionId`, `POST /api/verify/:sessionId/submit` | `/api-docs` |
 | `code-execution-engine` | `http://localhost:3003` | `GET /`, `GET /health`, `POST /api/execute` (Java 21 only) | — |
 | Kafka UI | `http://localhost:8085` | Local topic & message browser | — |
@@ -621,7 +621,7 @@ All `/api/*` routes on the three Node.js microservices require the `x-internal-s
 - `github-verification-service` sends at most **6 source files** / **8,000 characters** per repo snapshot to Groq.
 - Gateway async status stores are in-memory (`5,000` entry cap, evicting oldest entries) and reset on restart.
 - `FlywayConfig` runs `flyway.repair()` and sets `validateOnMigrate(false)`, alongside `spring.jpa.hibernate.ddl-auto=update`. Review before running against shared production databases.
-- A leftover `roadmap-service/` folder at the repository root contains only `node_modules/`. The active service lives in `services/revision-roadmap-service/`.
+- `services/ai-service` was previously named `services/revision-roadmap-service`. All Gateway contracts (`/api/roadmaps/*`, `ROADMAP_SERVICE_*`, Kafka topics, and `KAFKA_GROUP_ID`) remain unchanged.
 - `GitHubVerificationClient.java` exists in `gateway/` but is unused; verification runs over Kafka.
 
 ### Security notes

@@ -2,7 +2,7 @@
 .SYNOPSIS
     Automated launcher for the octoByte AI Upskilling Platform backend stack.
     1. Starts Docker infrastructure (Redis :6379, Kafka :9092, Kafka UI :8085).
-    2. Starts Node.js microservices (revision-roadmap-service, github-verification-service).
+    2. Starts Node.js microservices (ai-service, github-verification-service).
     3. Starts the Spring Boot Gateway (gateway/ on :8080).
     4. Opens a Cloudflare Quick Tunnel for the Gateway and prints the final public URL.
 
@@ -26,8 +26,8 @@ if (-not (Test-Path $LogDir)) {
     New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
 }
 
-$RevOutLog = Join-Path $LogDir "revision-roadmap-service.log"
-$RevErrLog = Join-Path $LogDir "revision-roadmap-service-error.log"
+$RevOutLog = Join-Path $LogDir "ai-service.log"
+$RevErrLog = Join-Path $LogDir "ai-service-error.log"
 $GhOutLog = Join-Path $LogDir "github-verification-service.log"
 $GhErrLog = Join-Path $LogDir "github-verification-service-error.log"
 $BackendOutLog = Join-Path $LogDir "backend.log"
@@ -303,7 +303,7 @@ try {
     }
 
     $gatewayDir = Join-Path $ProjectRoot "gateway"
-    $revDir = Join-Path $ProjectRoot "services\revision-roadmap-service"
+    $revDir = Join-Path $ProjectRoot "services\ai-service"
     $ghDir = Join-Path $ProjectRoot "services\github-verification-service"
 
     $gatewayEnv = Join-Path $gatewayDir "src\main\resources\.env"
@@ -312,7 +312,7 @@ try {
 
     foreach ($envPair in @(
         @{ Name = "gateway"; Path = $gatewayEnv; Example = (Join-Path $gatewayDir "src\main\resources\.env.example") },
-        @{ Name = "revision-roadmap-service"; Path = $revEnv; Example = (Join-Path $revDir ".env.example") },
+        @{ Name = "ai-service"; Path = $revEnv; Example = (Join-Path $revDir ".env.example") },
         @{ Name = "github-verification-service"; Path = $ghEnv; Example = (Join-Path $ghDir ".env.example") }
     )) {
         if (-not (Test-Path $envPair.Path)) {
@@ -324,7 +324,7 @@ try {
     $ghPort = [int](Get-EnvValue -EnvFile $ghEnv -Key "PORT" -DefaultValue "3002")
     $gatewayPort = [int](Get-EnvValue -EnvFile $gatewayEnv -Key "SERVER_PORT" -DefaultValue "8080")
 
-    Ensure-NodeModules -ServiceDir $revDir -ServiceName "revision-roadmap-service"
+    Ensure-NodeModules -ServiceDir $revDir -ServiceName "ai-service"
     Ensure-NodeModules -ServiceDir $ghDir -ServiceName "github-verification-service"
 
     Stop-LingeringProcesses -Ports @($revPort, $ghPort, $gatewayPort)
@@ -345,8 +345,8 @@ try {
     Wait-ForTcpPort -Port 9092 -Name "Apache Kafka" -TimeoutSeconds 90
     Start-Sleep -Seconds 2
 
-    # 2. Start revision-roadmap-service
-    Write-Host "`n[2/5] Starting revision-roadmap-service (port $revPort)..." -ForegroundColor Yellow
+    # 2. Start ai-service
+    Write-Host "`n[2/5] Starting ai-service (port $revPort)..." -ForegroundColor Yellow
     $revProc = Start-Process -FilePath "node" `
         -ArgumentList "src/app.js" `
         -WorkingDirectory $revDir `
@@ -356,7 +356,7 @@ try {
         -PassThru
     $StartedProcesses.Add($revProc)
 
-    Wait-ForHttp -Url "http://127.0.0.1:$revPort/" -Name "revision-roadmap-service" -Process $revProc -LogFiles @($RevErrLog, $RevOutLog) -TimeoutSeconds 60
+    Wait-ForHttp -Url "http://127.0.0.1:$revPort/" -Name "ai-service" -Process $revProc -LogFiles @($RevErrLog, $RevOutLog) -TimeoutSeconds 60
 
     # 3. Start github-verification-service
     Write-Host "`n[3/5] Starting github-verification-service (port $ghPort)..." -ForegroundColor Yellow
@@ -409,7 +409,7 @@ try {
     Write-Host ""
     Write-Host "  [LOCAL SERVICES]" -ForegroundColor Cyan
     Write-Host "   Gateway (Spring Boot)         : http://localhost:$gatewayPort" -ForegroundColor Gray
-    Write-Host "   revision-roadmap-service      : http://localhost:$revPort" -ForegroundColor Gray
+    Write-Host "   ai-service                    : http://localhost:$revPort" -ForegroundColor Gray
     Write-Host "   github-verification-service   : http://localhost:$ghPort" -ForegroundColor Gray
     Write-Host "   Redis                         : localhost:6379" -ForegroundColor Gray
     Write-Host "   Apache Kafka                  : localhost:9092" -ForegroundColor Gray
@@ -446,7 +446,7 @@ try {
 
     while ($true) {
         if ($revProc.HasExited) {
-            throw "revision-roadmap-service exited unexpectedly (code $($revProc.ExitCode)). Check $RevErrLog"
+            throw "ai-service exited unexpectedly (code $($revProc.ExitCode)). Check $RevErrLog"
         }
         if ($ghProc.HasExited) {
             throw "github-verification-service exited unexpectedly (code $($ghProc.ExitCode)). Check $GhErrLog"

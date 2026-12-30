@@ -37,7 +37,7 @@ flowchart LR
         SQS["SkillQuestionService"]
         SGS["SkillGraphService\n(+ SkillGraphCacheService / Redis 6h)"]
         RPS["RoadmapPageService\n(+ RoadmapStructureCacheService / Redis 12h)"]
-        RVS["RevisionRoadmapsService\n(Kafka <-> revision-roadmap-service)"]
+        RVS["RevisionRoadmapsService\n(Kafka <-> ai-service)"]
         DB[("PostgreSQL\n(Flyway V1–V35)")]
     end
 

@@ -44,7 +44,7 @@ flowchart TB
     end
 
     subgraph SVC["Microservices (services/)"]
-        RevSvc["revision-roadmap-service (:3000)\nExpress 5 CJS + Mongoose + KafkaJS"]
+        RevSvc["ai-service (:3000)\nExpress 5 CJS + Mongoose + KafkaJS"]
         GHVerSvc["github-verification-service (:3002)\nExpress 5 ESM + Octokit + Mongoose + KafkaJS"]
         CodeExec["code-execution-engine (:3003)\nExpress 5 ESM + Zod + Dockerode (standalone)"]
     end
@@ -124,9 +124,8 @@ Upskilling-Platform-v2.0/
 │       │   ├── .env.example
 │       │   └── db/migration/             # Flyway V1–V35
 │       └── test/                         # 11 JUnit test files
-├── roadmap-service/                      # Leftover directory (contains only node_modules/)
 └── services/
-    ├── revision-roadmap-service/         # Express 5 (CJS) + Mongoose + Groq + Kafka (:3000)
+    ├── ai-service/                       # Express 5 (CJS) + Mongoose + Groq + Kafka (:3000)
     ├── github-verification-service/      # Express 5 (ESM) + Octokit + Mongoose + Groq + Kafka (:3002)
     └── code-execution-engine/            # Express 5 (ESM) + Zod + dockerode Java 21 sandbox (:3003)
 ```
@@ -186,14 +185,14 @@ flowchart LR
 - Roadmap structure (`categories` → `steps` → `topics` → `resources`) lives in PostgreSQL (`V13`–`V20`, `V29`–`V30`) and is cached in Redis (`roadmapStructure`, 12h TTL).
 - `MilestoneService` runs 8-question attempts (`QUESTIONS_PER_ATTEMPT = 8`, `PASS_SCORE_THRESHOLD = 6`).
 - On failure, `RevisionRoadmapsService.generateOnMilestoneFailure` publishes to `roadmap.revision.requested` (errors are caught so submission never rolls back).
-- `services/revision-roadmap-service` (`:3000`) consumes the event, calls Groq (`openai/gpt-oss-20b`, 45s timeout), stores `milestone_adaptations` in MongoDB, and emits `roadmap.revision.completed`.
+- `services/ai-service` (`:3000`) consumes the event, calls Groq (`openai/gpt-oss-20b`, 45s timeout), stores `milestone_adaptations` in MongoDB, and emits `roadmap.revision.completed`.
 - The Gateway updates `RoadmapRevisionStatusStore` (in-memory `ConcurrentHashMap`, max 5,000 entries) and proxies `GET /me` and `PATCH /:id/checklist` over HTTP using `x-internal-secret`.
 
 ```mermaid
 sequenceDiagram
     participant GW as Gateway (MilestoneService / RevisionRoadmapsService)
     participant K as Kafka
-    participant RS as revision-roadmap-service (:3000)
+    participant RS as ai-service (:3000)
     participant AI as Groq API
     participant MG as MongoDB
 
@@ -289,7 +288,7 @@ Cache errors are logged as warnings by a custom `CacheErrorHandler` so Redis out
 
 ### MongoDB 7 Collections
 
-- `milestone_adaptations` (`revision-roadmap-service`): revision plans, checklists, `percentComplete`, status (`ACTIVE` / `ARCHIVED`), and generation metadata.
+- `milestone_adaptations` (`ai-service`): revision plans, checklists, `percentComplete`, status (`ACTIVE` / `ARCHIVED`), and generation metadata.
 - `verificationsessions` (`github-verification-service`): repo metadata, commit SHA, verification verdict, generated questions, attempts used/remaining, and grading results.
 
 ---
@@ -300,9 +299,12 @@ Defined in `KafkaTopicConfig.java` (`partitions=3`, `replicas=1`) and each servi
 
 | Topic | Producer | Consumer |
 | :--- | :--- | :--- |
-| `roadmap.revision.requested` | Gateway | `revision-roadmap-service` |
-| `roadmap.revision.completed` | `revision-roadmap-service` | Gateway (default `JacksonJsonDeserializer`, no type headers) |
-| `roadmap.revision.requested.dlt` | `revision-roadmap-service` | Dead-letter topic |
+| `roadmap.revision.requested` | Gateway | `ai-service` |
+| `roadmap.revision.completed` | `ai-service` | Gateway (default `JacksonJsonDeserializer`, no type headers) |
+| `roadmap.revision.requested.dlt` | `ai-service` | Dead-letter topic |
+| `mentor.ai.requested` | Gateway | `ai-service` |
+| `mentor.ai.completed` | `ai-service` | Gateway (`mentorAiKafkaListenerContainerFactory`, `StringDeserializer`) |
+| `mentor.ai.requested.dlt` | `ai-service` | Dead-letter topic |
 | `github.verification.requested` | Gateway | `github-verification-service` |
 | `github.verification.requested.dlt` | `github-verification-service` | Dead-letter topic |
 | `github.verification.questions.generated` | `github-verification-service` | Gateway (`githubVerificationKafkaListenerContainerFactory`, `StringDeserializer`) |
@@ -333,10 +335,8 @@ Gateway's producer sets `spring.json.add.type.headers=false` so Node.js consumer
 - `SecurityConfig.java` reads `cors.allowed-origin-patterns`, whereas `application.properties` defines `cors.allowed-origins`.
 - `gateway/src/main/resources/.env.example` lists `GITHUB_VERIFICATION_INTERNAL_SECRET`, whereas `application.properties` reads `GITHUB_VERIFICATION_SERVICE_INTERNAL_SECRET` (fallback: `INTERNAL_API_KEY`).
 - `gateway/src/main/resources/.env.example` lists `OAUTH2_REDIRECT_URI`, whereas `GitHubOAuth2SuccessHandler.java` reads `app.oauth2.redirect-uri` (`APP_OAUTH2_REDIRECT_URI`).
-- `services/revision-roadmap-service/.env.example` defines `PROMPT_VERSION=roadmap-v1`, while `src/services/aiService.js` hardcodes `ADAPTATION_PROMPT_VERSION = "milestone-adaptation-v2"`.
 - `frontend/vite.config.js` hardcodes a `trycloudflare.com` proxy target with surrounding spaces.
 - `GitHubVerificationClient.java` is dead/unused after the switch to Kafka.
-- `roadmap-service/` at repo root contains only `node_modules/`.
 - `gateway/src/main/java/.../controllers/CodeVerification/CodeVerificationController.java` is a `501` stub awaiting integration with `services/code-execution-engine`.
 
 ---
@@ -350,8 +350,8 @@ cd gateway && ./mvnw test
 # Frontend (12 Vitest files) + lint
 cd frontend && npm test && npm run lint
 
-# Revision Roadmap Service (2 Node test files)
-cd services/revision-roadmap-service && npm test
+# AI Service (3 Node test files)
+cd services/ai-service && npm test
 
 # GitHub Verification Service (4 Node test files)
 cd services/github-verification-service && npm test
@@ -372,8 +372,8 @@ Smoke scripts in `services/code-execution-engine/` (require Docker): `node docke
 - [Documentation/Gateway/AssessmentArchitecture.md](../Documentation/Gateway/AssessmentArchitecture.md)
 - [Documentation/Gateway/IrtAssessment.md](../Documentation/Gateway/IrtAssessment.md)
 - [Documentation/Gateway/ROADMAP_INTEGRATION_HANDOVER.md](../Documentation/Gateway/ROADMAP_INTEGRATION_HANDOVER.md)
-- [services/revision-roadmap-service/Readme.md](../services/revision-roadmap-service/Readme.md)
-- [services/revision-roadmap-service/documentation.md](../services/revision-roadmap-service/documentation.md)
+- [services/ai-service/Readme.md](../services/ai-service/Readme.md)
+- [services/ai-service/documentation.md](../services/ai-service/documentation.md)
 - [services/github-verification-service/README.md](../services/github-verification-service/README.md)
 - [services/code-execution-engine/README.md](../services/code-execution-engine/README.md)
 - [frontend/README.md](../frontend/README.md)

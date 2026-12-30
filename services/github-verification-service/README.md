@@ -387,7 +387,7 @@ When triggered via Kafka (`github.verification.submission.requested`), emitted a
 github.verification.service.base-url=${GITHUB_VERIFICATION_SERVICE_BASE_URL:http://localhost:3002}
 github.verification.service.internal-secret=${GITHUB_VERIFICATION_SERVICE_INTERNAL_SECRET:${INTERNAL_API_KEY:my-super-secret-internal-key}}
 
-# Kafka (shared with revision-roadmap-service)
+# Kafka (shared with ai-service)
 spring.kafka.bootstrap-servers=${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
 spring.kafka.consumer.group-id=gateway-group
 spring.kafka.consumer.auto-offset-reset=earliest

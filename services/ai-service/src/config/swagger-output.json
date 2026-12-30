@@ -1,0 +1,181 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "AI Service API",
+    "description": "Internal microservice for AI-adapted milestone revision plans and mentor skill/assessment generation.",
+    "version": "1.0.0"
+  },
+  "host": "localhost:3000",
+  "basePath": "/",
+  "schemes": ["http"],
+  "securityDefinitions": {
+    "InternalSecretAuth": {
+      "type": "apiKey",
+      "in": "header",
+      "name": "x-internal-secret",
+      "description": "Shared internal secret matching INTERNAL_API_KEY in .env"
+    }
+  },
+  "paths": {
+    "/": {
+      "get": {
+        "description": "Basic liveness check",
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/health": {
+      "get": {
+        "description": "Health check including MongoDB connection status",
+        "responses": {
+          "200": { "description": "OK" },
+          "503": { "description": "Service Degraded" }
+        }
+      }
+    },
+    "/api/roadmaps/milestone-failed": {
+      "post": {
+        "description": "Generate (or reuse idempotently) an AI milestone-failure revision adaptation",
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "userId": { "type": "string" },
+                "skillId": { "type": "string" },
+                "skillSlug": { "type": "string" },
+                "skillName": { "type": "string" },
+                "attemptId": { "type": "string" },
+                "requestId": { "type": "string" },
+                "score": { "type": "number" },
+                "totalQuestions": { "type": "number" },
+                "wrongQuestions": { "type": "array", "items": { "type": "object" } },
+                "existingTopics": { "type": "array", "items": { "type": "object" } },
+                "existingResourceUrls": { "type": "array", "items": { "type": "string" } }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Existing adaptation reused" },
+          "201": { "description": "New adaptation created" },
+          "400": { "description": "Bad Request" },
+          "401": { "description": "Unauthorized" },
+          "500": { "description": "Internal Server Error" },
+          "502": { "description": "AI Upstream Error" }
+        }
+      }
+    },
+    "/api/roadmaps/adaptations/me": {
+      "get": {
+        "description": "List active (or archived) milestone adaptations for a user",
+        "parameters": [
+          { "name": "userId", "in": "query", "type": "string" },
+          { "name": "x-user-id", "in": "header", "type": "string" },
+          { "name": "includeArchived", "in": "query", "type": "string" },
+          { "name": "skillSlug", "in": "query", "type": "string" },
+          { "name": "skillId", "in": "query", "type": "string" }
+        ],
+        "responses": {
+          "200": { "description": "OK" },
+          "400": { "description": "Bad Request" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Not Found" },
+          "500": { "description": "Internal Server Error" }
+        }
+      }
+    },
+    "/api/roadmaps/adaptations/{adaptationId}/checklist": {
+      "patch": {
+        "description": "Toggle a checklist item on a milestone adaptation",
+        "parameters": [
+          { "name": "adaptationId", "in": "path", "required": true, "type": "string" },
+          { "name": "x-user-id", "in": "header", "type": "string" },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "userId": { "type": "string" },
+                "itemId": { "type": "string" },
+                "completed": { "type": "boolean" }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": { "description": "OK" },
+          "400": { "description": "Bad Request" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Not Found" },
+          "500": { "description": "Internal Server Error" }
+        }
+      }
+    },
+    "/api/roadmaps/mentor/skills": {
+      "post": {
+        "description": "Generate draft track skills for a mentor (HTTP mirror of mentor.ai.requested SKILLS)",
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "jobId": { "type": "string" },
+                "mentorId": { "type": "string" },
+                "trackName": { "type": "string" },
+                "trackDescription": { "type": "string" },
+                "prompt": { "type": "string" },
+                "targetLevel": { "type": "string" },
+                "skillCount": { "type": "integer" },
+                "existingSkills": { "type": "array", "items": { "type": "object" } }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": { "description": "OK" },
+          "400": { "description": "Bad Request" },
+          "401": { "description": "Unauthorized" },
+          "500": { "description": "Internal Server Error" },
+          "502": { "description": "AI Upstream Error" }
+        }
+      }
+    },
+    "/api/roadmaps/mentor/assessments": {
+      "post": {
+        "description": "Generate draft MCQ assessment questions for a mentor (HTTP mirror of mentor.ai.requested ASSESSMENTS)",
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "jobId": { "type": "string" },
+                "mentorId": { "type": "string" },
+                "trackName": { "type": "string" },
+                "skillName": { "type": "string" },
+                "skillDescription": { "type": "string" },
+                "difficultyLevel": { "type": "string" },
+                "prompt": { "type": "string" },
+                "questionCount": { "type": "integer" }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": { "description": "OK" },
+          "400": { "description": "Bad Request" },
+          "401": { "description": "Unauthorized" },
+          "500": { "description": "Internal Server Error" },
+          "502": { "description": "AI Upstream Error" }
+        }
+      }
+    }
+  },
+  "security": [{ "InternalSecretAuth": [] }]
+}
