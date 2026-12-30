@@ -4,9 +4,20 @@ const path = require("node:path");
 
 const TOPICS = require("../src/kafka/topics");
 
-function loadConsumerWithMocks({ createOrGetMilestoneAdaptation }) {
+function loadConsumerWithMocks({
+  createOrGetMilestoneAdaptation = async () => {
+    throw new Error("should not be called");
+  },
+  generateSkills = async () => {
+    throw new Error("should not be called");
+  },
+  generateAssessments = async () => {
+    throw new Error("should not be called");
+  },
+}) {
   const producerPath = require.resolve("../src/kafka/producer");
   const adaptationPath = require.resolve("../src/services/adaptationService");
+  const aiServicePath = require.resolve("../src/services/aiService");
   const consumerPath = require.resolve("../src/kafka/consumer");
 
   delete require.cache[consumerPath];
@@ -37,8 +48,19 @@ function loadConsumerWithMocks({ createOrGetMilestoneAdaptation }) {
     exports: { createOrGetMilestoneAdaptation },
   };
 
-  const { handleKafkaMessage } = require(consumerPath);
-  return { handleKafkaMessage, rawCalls, eventCalls };
+  require.cache[aiServicePath] = {
+    id: aiServicePath,
+    filename: aiServicePath,
+    loaded: true,
+    exports: {
+      generateSkills,
+      generateAssessments,
+      normalizeDifficulty: (v) => (typeof v === "string" && v.trim() ? v.trim().toUpperCase() : "BEGINNER"),
+    },
+  };
+
+  const { handleKafkaMessage, handleMentorAiMessage } = require(consumerPath);
+  return { handleKafkaMessage, handleMentorAiMessage, rawCalls, eventCalls };
 }
 
 test("publishes flat COMPLETED event matching gateway contract when adaptation is created", async () => {
@@ -173,4 +195,57 @@ test("routes invalid JSON to DLT without throwing", async () => {
   assert.equal(eventCalls.length, 1);
   assert.equal(eventCalls[0].topic, TOPICS.ROADMAP_REVISION_REQUESTED_DLT);
   assert.equal(eventCalls[0].eventType, "dlq.parse_error");
+});
+
+test("publishes COMPLETED event for mentor AI SKILLS job", async () => {
+  const { handleMentorAiMessage, rawCalls, eventCalls } = loadConsumerWithMocks({
+    generateSkills: async (input) => ({
+      editable: true,
+      autoPublished: false,
+      skills: [{ name: "Docker", slug: "docker", difficultyLevel: input.targetLevel }],
+    }),
+  });
+
+  await handleMentorAiMessage({
+    partition: 0,
+    message: {
+      value: Buffer.from(
+        JSON.stringify({
+          jobId: "job-1",
+          jobType: "SKILLS",
+          mentorId: "mentor-1",
+          trackName: "Cloud 101",
+          targetLevel: "BEGINNER",
+          skillCount: 1,
+          existingSkills: [],
+        })
+      ),
+    },
+  });
+
+  assert.equal(eventCalls.length, 0);
+  assert.equal(rawCalls.length, 1);
+  assert.equal(rawCalls[0].topic, TOPICS.MENTOR_AI_COMPLETED);
+  assert.equal(rawCalls[0].key, "job-1");
+  assert.equal(rawCalls[0].data.status, "COMPLETED");
+  assert.equal(rawCalls[0].data.jobType, "SKILLS");
+  assert.equal(rawCalls[0].data.draftPayload.skills[0].slug, "docker");
+});
+
+test("publishes FAILED event and routes to DLT for invalid mentor AI payload", async () => {
+  const { handleMentorAiMessage, rawCalls, eventCalls } = loadConsumerWithMocks({});
+
+  await handleMentorAiMessage({
+    partition: 0,
+    message: {
+      value: Buffer.from(JSON.stringify({ jobId: "job-2", jobType: "ASSESSMENTS", trackName: "Cloud 101" })),
+    },
+  });
+
+  assert.equal(eventCalls.length, 1);
+  assert.equal(eventCalls[0].topic, TOPICS.MENTOR_AI_REQUESTED_DLT);
+  assert.equal(rawCalls.length, 1);
+  assert.equal(rawCalls[0].topic, TOPICS.MENTOR_AI_COMPLETED);
+  assert.equal(rawCalls[0].data.status, "FAILED");
+  assert.equal(rawCalls[0].data.errorMessage, "skillName is required");
 });

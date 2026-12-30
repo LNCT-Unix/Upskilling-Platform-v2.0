@@ -2,6 +2,8 @@ const kafka = require("./client");
 const TOPICS = require("./topics");
 const { publishEvent, publishRaw } = require("./producer");
 const { createOrGetMilestoneAdaptation } = require("../services/adaptationService");
+const { generateSkills, generateAssessments } = require("../services/aiService");
+const { parseSkillsInput, parseAssessmentsInput } = require("../middlewares/validateRoadmapRequest");
 
 const consumer = kafka.consumer({
   groupId: process.env.KAFKA_GROUP_ID || "revision-roadmap-group",
@@ -118,18 +120,123 @@ async function handleKafkaMessage({ partition, message }) {
   }
 }
 
+function buildMentorAiCompletedEvent({
+  jobId = null,
+  jobType = null,
+  status,
+  draftPayload = null,
+  errorMessage = null,
+}) {
+  return {
+    jobId: jobId ? String(jobId) : null,
+    jobType: jobType ? String(jobType) : null,
+    status,
+    draftPayload,
+    errorMessage,
+  };
+}
+
+async function handleMentorAiMessage({ partition, message }) {
+  const rawValue = message.value?.toString();
+  if (!rawValue) return;
+
+  let payload;
+  try {
+    payload = JSON.parse(rawValue);
+  } catch (err) {
+    console.error("[Kafka] Invalid mentor AI JSON, moving to DLT:", err.message);
+    await publishEvent(TOPICS.MENTOR_AI_REQUESTED_DLT, "invalid-json", "dlq.parse_error", {
+      rawValue,
+      error: err.message,
+    });
+    return;
+  }
+
+  const jobId = typeof payload.jobId === "string" ? payload.jobId.trim() : "";
+  const jobType = typeof payload.jobType === "string" ? payload.jobType.trim().toUpperCase() : "";
+
+  const parser =
+    jobType === "SKILLS"
+      ? parseSkillsInput
+      : jobType === "ASSESSMENTS"
+        ? parseAssessmentsInput
+        : null;
+
+  if (!jobId || !parser) {
+    const errorMessage = !jobId
+      ? "Missing required field: jobId"
+      : `Unsupported mentor AI jobType: ${jobType || "missing"}`;
+    console.error("[Kafka] Invalid mentor AI payload:", errorMessage);
+    await publishEvent(TOPICS.MENTOR_AI_REQUESTED_DLT, jobId || "unknown", "dlq.validation_error", {
+      payload,
+      error: errorMessage,
+    });
+    if (jobId) {
+      await publishRaw(
+        TOPICS.MENTOR_AI_COMPLETED,
+        jobId,
+        buildMentorAiCompletedEvent({ jobId, jobType: jobType || null, status: "FAILED", errorMessage })
+      );
+    }
+    return;
+  }
+
+  const { input, error } = parser(payload);
+  if (error) {
+    console.error("[Kafka] Mentor AI validation failed:", error);
+    await publishEvent(TOPICS.MENTOR_AI_REQUESTED_DLT, jobId, "dlq.validation_error", {
+      payload,
+      error,
+    });
+    await publishRaw(
+      TOPICS.MENTOR_AI_COMPLETED,
+      jobId,
+      buildMentorAiCompletedEvent({ jobId, jobType, status: "FAILED", errorMessage: error })
+    );
+    return;
+  }
+
+  try {
+    const generate = jobType === "SKILLS" ? generateSkills : generateAssessments;
+    const draftPayload = await generate(input);
+    console.log(`[Kafka] Completed mentor AI job=${jobId} type=${jobType} (partition=${partition})`);
+
+    await publishRaw(
+      TOPICS.MENTOR_AI_COMPLETED,
+      jobId,
+      buildMentorAiCompletedEvent({ jobId, jobType, status: "COMPLETED", draftPayload })
+    );
+  } catch (err) {
+    console.error(`[Kafka] Mentor AI job=${jobId} failed, sending to DLT:`, err.message);
+    await publishEvent(TOPICS.MENTOR_AI_REQUESTED_DLT, jobId, "dlq.processing_error", {
+      payload,
+      error: err.message,
+    });
+    await publishRaw(
+      TOPICS.MENTOR_AI_COMPLETED,
+      jobId,
+      buildMentorAiCompletedEvent({ jobId, jobType, status: "FAILED", errorMessage: err.message })
+    );
+  }
+}
+
 async function startConsumer() {
   await consumer.connect();
   await consumer.subscribe({ topic: TOPICS.ROADMAP_REVISION_REQUESTED, fromBeginning: false });
-  console.log(`[Kafka] Subscribed to ${TOPICS.ROADMAP_REVISION_REQUESTED}`);
+  await consumer.subscribe({ topic: TOPICS.MENTOR_AI_REQUESTED, fromBeginning: false });
+  console.log(`[Kafka] Subscribed to ${TOPICS.ROADMAP_REVISION_REQUESTED}, ${TOPICS.MENTOR_AI_REQUESTED}`);
 
   await consumer.run({
-    eachMessage: async ({ partition, message, heartbeat }) => {
+    eachMessage: async ({ topic, partition, message, heartbeat }) => {
       const heartbeatTimer = setInterval(() => {
         heartbeat().catch(() => {});
       }, 5000);
       try {
-        await handleKafkaMessage({ partition, message });
+        if (topic === TOPICS.MENTOR_AI_REQUESTED) {
+          await handleMentorAiMessage({ partition, message });
+        } else {
+          await handleKafkaMessage({ partition, message });
+        }
       } finally {
         clearInterval(heartbeatTimer);
       }
@@ -141,4 +248,11 @@ async function stopConsumer() {
   await consumer.disconnect();
 }
 
-module.exports = { startConsumer, stopConsumer, handleKafkaMessage, buildCompletedEvent };
+module.exports = {
+  startConsumer,
+  stopConsumer,
+  handleKafkaMessage,
+  handleMentorAiMessage,
+  buildCompletedEvent,
+  buildMentorAiCompletedEvent,
+};

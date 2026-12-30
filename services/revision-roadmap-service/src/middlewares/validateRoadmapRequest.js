@@ -119,54 +119,68 @@ function parseCount(value, fallback) {
   return Number.isInteger(value) && value >= 1 && value <= MAX_COUNT ? value : null;
 }
 
-function validateSkillsRequest(req, res, next) {
-  const body = req.body || {};
-  const fail = (message) => reject(res, "SKILLS", body.jobId, message);
+function parseSkillsInput(body = {}) {
   const skillCount = parseCount(body.skillCount, 6);
   const existingSkills = body.existingSkills ?? [];
 
-  if (!text(body.trackName)) return fail("trackName is required");
-  if (skillCount === null) return fail(`skillCount must be an integer from 1 to ${MAX_COUNT}`);
-  if (!Array.isArray(existingSkills)) return fail("existingSkills must be an array");
+  if (!text(body.trackName)) return { error: "trackName is required" };
+  if (skillCount === null) return { error: `skillCount must be an integer from 1 to ${MAX_COUNT}` };
+  if (!Array.isArray(existingSkills)) return { error: "existingSkills must be an array" };
 
-  req.mentorAiInput = {
-    jobId: text(body.jobId) || null,
-    mentorId: text(body.mentorId) || null,
-    trackName: text(body.trackName),
-    trackDescription: text(body.trackDescription),
-    prompt: text(body.prompt),
-    targetLevel: normalizeDifficulty(body.targetLevel),
-    skillCount,
-    existingSkills,
+  return {
+    input: {
+      jobId: text(body.jobId) || null,
+      mentorId: text(body.mentorId) || null,
+      trackName: text(body.trackName),
+      trackDescription: text(body.trackDescription),
+      prompt: text(body.prompt),
+      targetLevel: normalizeDifficulty(body.targetLevel),
+      skillCount,
+      existingSkills,
+    },
   };
+}
+
+function parseAssessmentsInput(body = {}) {
+  const questionCount = parseCount(body.questionCount, 5);
+
+  if (!text(body.trackName)) return { error: "trackName is required" };
+  if (!text(body.skillName)) return { error: "skillName is required" };
+  if (questionCount === null) return { error: `questionCount must be an integer from 1 to ${MAX_COUNT}` };
+
+  return {
+    input: {
+      jobId: text(body.jobId) || null,
+      mentorId: text(body.mentorId) || null,
+      trackName: text(body.trackName),
+      skillName: text(body.skillName),
+      skillDescription: text(body.skillDescription),
+      difficultyLevel: normalizeDifficulty(body.difficultyLevel),
+      prompt: text(body.prompt),
+      questionCount,
+    },
+  };
+}
+
+function validateSkillsRequest(req, res, next) {
+  const { input, error } = parseSkillsInput(req.body || {});
+  if (error) return reject(res, "SKILLS", req.body?.jobId, error);
+  req.mentorAiInput = input;
   next();
 }
 
 function validateAssessmentsRequest(req, res, next) {
-  const body = req.body || {};
-  const fail = (message) => reject(res, "ASSESSMENTS", body.jobId, message);
-  const questionCount = parseCount(body.questionCount, 5);
-
-  if (!text(body.trackName)) return fail("trackName is required");
-  if (!text(body.skillName)) return fail("skillName is required");
-  if (questionCount === null) return fail(`questionCount must be an integer from 1 to ${MAX_COUNT}`);
-
-  req.mentorAiInput = {
-    jobId: text(body.jobId) || null,
-    mentorId: text(body.mentorId) || null,
-    trackName: text(body.trackName),
-    skillName: text(body.skillName),
-    skillDescription: text(body.skillDescription),
-    difficultyLevel: normalizeDifficulty(body.difficultyLevel),
-    prompt: text(body.prompt),
-    questionCount,
-  };
+  const { input, error } = parseAssessmentsInput(req.body || {});
+  if (error) return reject(res, "ASSESSMENTS", req.body?.jobId, error);
+  req.mentorAiInput = input;
   next();
 }
 
 module.exports = {
   validateMilestoneFailedRequest,
   requireUserId,
+  parseSkillsInput,
+  parseAssessmentsInput,
   validateSkillsRequest,
   validateAssessmentsRequest
 };
