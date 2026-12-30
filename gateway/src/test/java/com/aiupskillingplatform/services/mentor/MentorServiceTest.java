@@ -194,7 +194,7 @@ class MentorServiceTest {
         when(mentorStudentLinkRepository.findByMentorIdWithStudentOrderByLinkedAtDesc(mentorProfile.getId()))
                 .thenReturn(List.of(l1, l2));
         when(assessmentAttemptRepository.findByUserIdInAndStatusOrderByCompletedAtDescStartedAtDesc(
-                List.of(s1.getId(), s2.getId()), "COMPLETED"))
+                List.of(s1.getId()), "COMPLETED"))
                 .thenReturn(List.of(latest, older));
         when(assessmentResponseRepository.countCorrectByAttemptIds(List.of(latest.getId(), older.getId())))
                 .thenReturn(List.of(correctCount(latest.getId(), 8), correctCount(older.getId(), 4)));

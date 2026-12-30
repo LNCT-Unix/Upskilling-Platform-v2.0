@@ -38,4 +38,16 @@ public interface MentorAiJobRepository extends JpaRepository<MentorAiJob, UUID> 
             @Param("targetStatus") String targetStatus,
             @Param("updatedAt") Instant updatedAt
     );
+
+    @Modifying
+    @Query("UPDATE MentorAiJob j " +
+           "SET j.status = 'FAILED', j.errorMessage = :errorMessage, " +
+           "    j.completedAt = :completedAt, j.updatedAt = :updatedAt " +
+           "WHERE j.id = :jobId AND j.status IN ('QUEUED', 'PROCESSING')")
+    int failIfPending(
+            @Param("jobId") UUID jobId,
+            @Param("errorMessage") String errorMessage,
+            @Param("completedAt") Instant completedAt,
+            @Param("updatedAt") Instant updatedAt
+    );
 }

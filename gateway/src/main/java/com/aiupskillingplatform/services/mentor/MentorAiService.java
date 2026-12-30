@@ -14,6 +14,8 @@ import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
@@ -91,7 +93,17 @@ public class MentorAiService {
         MentorAiJob saved = mentorAiJobRepository.saveAndFlush(job);
 
         payload.put("jobId", saved.getId().toString());
-        kafkaProducer.publishJob(saved.getId(), payload);
+        Runnable publish = () -> kafkaProducer.publishJob(saved.getId(), payload);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    publish.run();
+                }
+            });
+        } else {
+            publish.run();
+        }
         return toJobResponse(saved);
     }
 

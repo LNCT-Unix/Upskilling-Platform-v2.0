@@ -25,6 +25,8 @@ public interface TrackRepository extends JpaRepository<Track, UUID> {
 
     boolean existsBySlug(String slug);
 
+    List<Track> findByMentorIdOrderByNameAsc(UUID mentorId);
+
     @Query("SELECT DISTINCT t FROM Track t " +
            "JOIN FETCH t.mentor m " +
            "JOIN FETCH m.user " +

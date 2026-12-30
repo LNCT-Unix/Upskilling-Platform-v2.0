@@ -2,6 +2,7 @@ package com.aiupskillingplatform.controllers.mentor;
 
 import com.aiupskillingplatform.dto.mentor.*;
 import com.aiupskillingplatform.services.mentor.MentorService;
+import com.aiupskillingplatform.services.mentor.TrackService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -17,6 +18,12 @@ import java.util.List;
 public class MentorController {
 
     private final MentorService mentorService;
+    private final TrackService trackService;
+
+    @GetMapping("/categories")
+    public ResponseEntity<List<SkillCategoryResponse>> getCategories() {
+        return ResponseEntity.ok(trackService.getCategories());
+    }
 
     @PostMapping("/onboard")
     public ResponseEntity<MentorOnboardResponse> onboard(Authentication authentication) {

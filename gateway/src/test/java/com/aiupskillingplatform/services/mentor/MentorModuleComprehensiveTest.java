@@ -544,6 +544,39 @@ class MentorModuleComprehensiveTest {
 
         List<TrackStudentSummaryDTO> emptyList = monitoring.getTrackStudents(track.getId(), auth("m@test.com", "ROLE_MENTOR"));
         assertTrue(emptyList.isEmpty());
+
+        // Revoked link cannot view unscoped detailed progress (404)
+        User student = user("s@test.com", Role.USER);
+        MentorStudentLink revoked = new MentorStudentLink();
+        revoked.setStatus(MentorStudentLink.STATUS_REVOKED);
+        revoked.setStudent(student);
+        when(mentorStudentLinkRepository.findByMentorIdAndStudentIdWithStudent(mentor.getId(), student.getId()))
+                .thenReturn(Optional.of(revoked));
+        ResponseStatusException revokedEx = assertThrows(
+                ResponseStatusException.class,
+                () -> monitoring.getDetailedStudentProgress(student.getId(), null, auth("m@test.com", "ROLE_MENTOR"))
+        );
+        assertEquals(HttpStatus.NOT_FOUND, revokedEx.getStatusCode());
+
+        // Track-scoped progress reports queried completedRoadmapNodes instead of hardcoded 0
+        StudentTrackEnrollment enrollment = new StudentTrackEnrollment();
+        enrollment.setStudent(student);
+        enrollment.setStatus(StudentTrackEnrollment.STATUS_ACTIVE);
+        when(enrollmentRepository.findByTrackIdAndStudentIdWithStudent(track.getId(), student.getId()))
+                .thenReturn(Optional.of(enrollment));
+        when(skillRepository.findByTrackIdAndActiveTrueOrderBySortOrderAsc(track.getId())).thenReturn(List.of());
+        when(masteryRepository.findByUserIdAndTrackId(student.getId(), track.getId())).thenReturn(List.of());
+        when(roadmapUserProgressRepository.findCompletedTopicKeysByUserIdAndTrackId(student.getId(), track.getId()))
+                .thenReturn(List.of());
+        when(userRoadmapProgressRepository.countByUserIdAndTrackIdAndStatus(student.getId(), track.getId(), "COMPLETED"))
+                .thenReturn(4L);
+        when(assessmentAttemptRepository.findByUserIdWithTrackOrderByStartedAtDesc(student.getId()))
+                .thenReturn(List.of());
+
+        DetailedStudentProgressResponse progress = monitoring.getDetailedStudentProgress(
+                student.getId(), track.getId(), auth("m@test.com", "ROLE_MENTOR")
+        );
+        assertEquals(4L, progress.completedRoadmapNodes());
     }
 
     @Test

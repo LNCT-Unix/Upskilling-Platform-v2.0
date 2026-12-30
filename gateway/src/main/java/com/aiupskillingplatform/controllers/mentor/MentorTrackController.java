@@ -20,6 +20,19 @@ public class MentorTrackController {
 
     private final TrackService trackService;
 
+    @GetMapping
+    public ResponseEntity<List<TrackResponse>> getTracks(Authentication authentication) {
+        return ResponseEntity.ok(trackService.getMentorTracks(authentication));
+    }
+
+    @GetMapping("/{id}/skills")
+    public ResponseEntity<List<SkillResponse>> getTrackSkills(
+            @PathVariable UUID id,
+            Authentication authentication
+    ) {
+        return ResponseEntity.ok(trackService.getTrackSkills(id, authentication));
+    }
+
     @PostMapping
     public ResponseEntity<TrackResponse> createTrack(
             @Valid @RequestBody CreateTrackRequest request,

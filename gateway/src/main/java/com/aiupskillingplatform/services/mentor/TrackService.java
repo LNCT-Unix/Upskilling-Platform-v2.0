@@ -26,6 +26,33 @@ public class TrackService {
     private final MentorAiService mentorAiService;
     private final SkillGraphService skillGraphService;
 
+    @Transactional(readOnly = true)
+    public List<TrackResponse> getMentorTracks(Authentication authentication) {
+        MentorProfile mentor = mentorAiService.getRequiredMentorProfile(authentication);
+        return trackRepository.findByMentorIdOrderByNameAsc(mentor.getId())
+                .stream()
+                .map(this::toTrackResponse)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<SkillResponse> getTrackSkills(UUID trackId, Authentication authentication) {
+        MentorProfile mentor = mentorAiService.getRequiredMentorProfile(authentication);
+        mentorAiService.getOwnedTrack(trackId, mentor);
+        return skillRepository.findByTrackIdAndActiveTrueOrderBySortOrderAsc(trackId)
+                .stream()
+                .map(this::toSkillResponse)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<SkillCategoryResponse> getCategories() {
+        return skillCategoryRepository.findByActiveTrueOrderBySortOrderAsc()
+                .stream()
+                .map(c -> new SkillCategoryResponse(c.getId(), c.getName(), c.getSlug()))
+                .toList();
+    }
+
     @Transactional
     public TrackResponse createTrack(CreateTrackRequest request, Authentication authentication) {
         MentorProfile mentor = mentorAiService.getRequiredMentorProfile(authentication);

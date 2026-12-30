@@ -30,8 +30,23 @@ public class MentorAiKafkaConsumer {
 
     @KafkaListener(
             topics = KafkaTopicConfig.TOPIC_MENTOR_AI_COMPLETED,
-            groupId = "${spring.kafka.consumer.group-id:gateway-group}"
+            groupId = "${spring.kafka.consumer.group-id:gateway-group}",
+            containerFactory = "mentorAiKafkaListenerContainerFactory"
     )
+    @Transactional
+    public void onMentorAiCompletedMessage(String rawMessage) {
+        if (rawMessage == null || rawMessage.isBlank()) {
+            log.warn("Received empty mentor AI completion message");
+            return;
+        }
+        try {
+            MentorAiCompletedEvent event = objectMapper.readValue(rawMessage, MentorAiCompletedEvent.class);
+            onMentorAiCompleted(event);
+        } catch (Exception ex) {
+            log.error("Failed to parse mentor AI completion event: {}", ex.getMessage(), ex);
+        }
+    }
+
     @Transactional
     public void onMentorAiCompleted(MentorAiCompletedEvent event) {
         if (event == null || event.jobId() == null || event.jobId().isBlank()) {

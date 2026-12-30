@@ -202,11 +202,12 @@ public class MentorService {
             return List.of();
         }
 
-        List<UUID> studentIds = links.stream()
+        List<UUID> activeStudentIds = links.stream()
+                .filter(link -> MentorStudentLink.STATUS_ACTIVE.equalsIgnoreCase(link.getStatus()))
                 .map(link -> link.getStudent().getId())
                 .toList();
 
-        StudentIrtStats stats = loadCompletedIrtStats(studentIds);
+        StudentIrtStats stats = loadCompletedIrtStats(activeStudentIds);
 
         return links.stream()
                 .map(link -> {
@@ -245,11 +246,12 @@ public class MentorService {
             return new MentorDashboardResponse(0, 0, null, 0, 0, 0);
         }
 
-        List<UUID> studentIds = links.stream()
+        List<UUID> activeStudentIds = links.stream()
+                .filter(link -> MentorStudentLink.STATUS_ACTIVE.equalsIgnoreCase(link.getStatus()))
                 .map(link -> link.getStudent().getId())
                 .toList();
 
-        StudentIrtStats stats = loadCompletedIrtStats(studentIds);
+        StudentIrtStats stats = loadCompletedIrtStats(activeStudentIds);
 
         long studentsCompletedIrt = stats.completedCountByStudent().size();
         long studentsNotAttemptedIrt = Math.max(0, totalStudents - studentsCompletedIrt);

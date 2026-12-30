@@ -2,6 +2,7 @@ package com.aiupskillingplatform.controllers.mentor;
 
 import com.aiupskillingplatform.dto.mentor.*;
 import com.aiupskillingplatform.services.mentor.MentorService;
+import com.aiupskillingplatform.services.mentor.TrackService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -37,6 +38,9 @@ class MentorControllerTest {
 
     @Mock
     private MentorService mentorService;
+
+    @Mock
+    private TrackService trackService;
 
     @InjectMocks
     private MentorController controller;

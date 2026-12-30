@@ -85,7 +85,7 @@ public class MentorMonitoringService {
             return getTrackScopedProgress(mentor, trackId, studentId, link);
         }
 
-        if (link == null) {
+        if (link == null || !MentorStudentLink.STATUS_ACTIVE.equalsIgnoreCase(link.getStatus())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Student is not connected to this mentor");
         }
 
@@ -175,6 +175,8 @@ public class MentorMonitoringService {
         long completedTopics = roadmapUserProgressRepository
                 .findCompletedTopicKeysByUserIdAndTrackId(studentId, trackId)
                 .size();
+        long completedNodes = userRoadmapProgressRepository
+                .countByUserIdAndTrackIdAndStatus(studentId, trackId, STATUS_COMPLETED);
 
         List<AssessmentAttempt> attempts = assessmentAttemptRepository.findByUserIdWithTrackOrderByStartedAtDesc(studentId)
                 .stream()
@@ -202,7 +204,7 @@ public class MentorMonitoringService {
                 pct,
                 unlockedCount,
                 completedTopics,
-                0L,
+                completedNodes,
                 extractLatestIrtScore(attemptDTOs),
                 skillItems,
                 attemptDTOs
