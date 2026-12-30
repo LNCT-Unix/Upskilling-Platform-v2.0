@@ -76,6 +76,7 @@ export default function Assessment() {
   async function chooseOption(key) {
     if (selected || loading) return;
     setSelected(key);
+    setMessage('');
     setLoading(true);
 
     try {
@@ -106,6 +107,7 @@ export default function Assessment() {
       }
     } catch (err) {
       console.error('Submit answer error:', err);
+      setSelected(null);
       setMessage('Could not evaluate answer. Please try again.');
     } finally {
       setLoading(false);
@@ -196,17 +198,24 @@ export default function Assessment() {
                 ))}
             </div>
 
+            {message && <p className="text-sm text-red-500">{message}</p>}
+
             {answerResult && (
-              <>
-                <div className="p-4 rounded-xl bg-purple-50 text-sm">
-                  <p className="font-bold">{answerResult.correct ? '✅ Correct!' : '❌ Wrong!'}</p>
-                  <p className="text-slate-600 mt-1">{answerResult.explanation}</p>
-                </div>
-                <button onClick={nextQuestion} className={button}>
-                  {stepData.questionNumber === stepData.totalQuestions ? 'Finish' : 'Next'}
-                </button>
-              </>
+              <div className="p-4 rounded-xl bg-purple-50 text-sm">
+                <p className="font-bold">{answerResult.correct ? '✅ Correct!' : '❌ Wrong!'}</p>
+                <p className="text-slate-600 mt-1">{answerResult.explanation}</p>
+              </div>
             )}
+
+            <div className="flex justify-end">
+              <button
+                onClick={nextQuestion}
+                disabled={!answerResult || loading}
+                className={button}
+              >
+                {stepData.questionNumber === stepData.totalQuestions ? 'Finish' : 'Next'}
+              </button>
+            </div>
           </div>
         )}
 

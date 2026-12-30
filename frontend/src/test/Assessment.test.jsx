@@ -43,7 +43,10 @@ describe("Assessment", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Start Test" }));
-    fireEvent.click(await screen.findByRole("button", { name: "B. Another answer" }));
+    const nextButton = await screen.findByRole("button", { name: "Next" });
+    expect(nextButton).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "B. Another answer" }));
 
     const selectedOption = screen.getByRole("button", { name: "B. Another answer" });
     expect(selectedOption).toHaveClass("bg-purple-50");
@@ -62,6 +65,7 @@ describe("Assessment", () => {
     await waitFor(() => {
       expect(selectedOption).toHaveClass("bg-rose-50");
       expect(screen.getByRole("button", { name: "A. Correct answer" })).toHaveClass("bg-emerald-50");
+      expect(nextButton).toBeEnabled();
     });
   });
 });
