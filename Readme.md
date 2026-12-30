@@ -10,7 +10,6 @@
 </p>
 
 <p align="center">
-  <a href="#demo">Demo</a> ·
   <a href="#what-it-does">What it does</a> ·
   <a href="#install">Install</a> ·
   <a href="#setup">Setup</a> ·
@@ -41,9 +40,11 @@
 - **Learning roadmap**: Organizes curated videos, docs, and courses into categories, steps, and topics with per-topic completion tracking.
 - **Milestone and quick tests**: Runs 8-question milestone tests (`6/8` or `75%` to pass) and 5-question skill-graph quick tests.
 - **Revision roadmaps**: Queues a Groq **LLM** (Large Language Model) recovery plan and checklist in MongoDB when a milestone attempt fails.
-- **GitHub repository verification**: Links one repository per track, reads up to 6 code files (max 8,000 characters), asks 3 short-answer questions, and marks the skill `MASTERED` at a score of `70%` or higher (up to 3 attempts).
+- **GitHub repository verification**: Links one repository per track (supports HTTPS and SSH URLs as well as branch names with slashes), reads up to 6 code files (max 8,000 characters), generates 3 mixed-format questions (`mcq`, `short_answer`, `coding`) with referenced file paths, and marks the skill `MASTERED` at a score of `70%` or higher (up to 3 same-session attempts).
+- **Major project verification**: Assigns a random major project question after track completion and verifies the submitted GitHub repo asynchronously with the same verification pipeline.
 - **Coding workspace**: Provides a Monaco Editor UI backed by 48 seeded backend coding questions mapped to roadmap topics.
-- **Auth and sessions**: Supports email/password signup and GitHub **OAuth2** using HttpOnly **JWT** (JSON Web Token) cookies, rotating refresh tokens, multi-device session revocation, and **CSRF** (Cross-Site Request Forgery) protection.
+- **Mentor module & AI authoring**: Supports mentor onboarding/profiles, student linking and progress monitoring, track/skill/category management, student track discovery & enrollment, and async Groq AI draft generation for skills and assessments over Kafka.
+- **Auth and sessions**: Supports email/password signup (with email OTP verification and password reset), separate mentor login/signup, and GitHub **OAuth2** using HttpOnly **JWT** (JSON Web Token) cookies, rotating refresh tokens, multi-device session revocation, and **CSRF** (Cross-Site Request Forgery) protection.
 
 ---
 
@@ -72,7 +73,7 @@ cp services/github-verification-service/.env.example services/github-verificatio
 docker compose up -d --build
 ```
 
-4. Start the Spring Boot Gateway (Flyway runs migrations `V1`–`V35` on startup):
+4. Start the Spring Boot Gateway (Flyway runs migrations `V1`–`V44` on startup):
 
 ```bash
 cd gateway
@@ -89,7 +90,7 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`. Before testing API calls through Vite, check the proxy note in [Setup](#setup).
+Open `http://localhost:5173`. Vite proxies `/api` to `http://localhost:8080` by default (see [Setup](#setup)).
 
 <details>
 <summary>Alternative: run Node.js microservices directly without Docker builds</summary>
@@ -199,10 +200,15 @@ Loaded by `application.properties` via `spring.config.import=optional:classpath:
 | `GITHUB_CLIENT_ID` | `placeholder-github-client-id` | For OAuth2 | GitHub OAuth app client ID |
 | `GITHUB_CLIENT_SECRET` | `placeholder-github-client-secret` | For OAuth2 | GitHub OAuth app secret |
 | `OAUTH2_REDIRECT_URI` | `http://localhost:5173/oauth2/callback` | No | Frontend redirect after OAuth2 (see note below) |
-| `CORS_ALLOWED_ORIGINS` | `http://localhost:*,http://127.0.0.1:*` | No | Declared in `application.properties` (see mismatch below) |
+| `CORS_ALLOWED_ORIGIN_PATTERNS` | `http://localhost:*,http://127.0.0.1:*,https://*.trycloudflare.com,...` | No | Allowed CORS origin patterns (also falls back to `CORS_ALLOWED_ORIGINS`) |
 | `REDIS_HOST` | `localhost` | No | Redis host |
 | `REDIS_PORT` | `6379` | No | Redis port |
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | No | Kafka broker address |
+| `SPRING_MAIL_HOST` | `localhost` | For OTP emails | SMTP host for verification/reset OTP emails |
+| `SPRING_MAIL_PORT` | `1025` | For OTP emails | SMTP port (e.g. Mailpit/MailHog locally) |
+| `SPRING_MAIL_USERNAME` | empty | Optional | SMTP username |
+| `SPRING_MAIL_PASSWORD` | empty | Optional | SMTP password |
+| `APP_MAIL_FROM` | `no-reply@upskillingplatform.local` | No | Sender address for OTP emails |
 | `INTERNAL_API_KEY` | `my-super-secret-internal-key` | Yes | Shared secret for internal microservices |
 | `ROADMAP_SERVICE_BASE_URL` | `http://localhost:3000` | No | `revision-roadmap-service` URL |
 | `ROADMAP_SERVICE_INTERNAL_SECRET` | `my-super-secret-internal-key` | No | Secret sent to `revision-roadmap-service` |
@@ -210,9 +216,9 @@ Loaded by `application.properties` via `spring.config.import=optional:classpath:
 | `GITHUB_VERIFICATION_SERVICE_INTERNAL_SECRET` | Falls back to `INTERNAL_API_KEY` | No | Secret read by `application.properties` (`.env.example` names it `GITHUB_VERIFICATION_INTERNAL_SECRET`) |
 
 > **Config mismatches to watch:**
-> - `SecurityConfig.java` reads `cors.allowed-origin-patterns`, while `application.properties` sets `cors.allowed-origins`. Pass `CORS_ALLOWED_ORIGIN_PATTERNS` or align the property name if customizing origins.
 > - `gateway/src/main/resources/.env.example` sets `OAUTH2_REDIRECT_URI`, while `GitHubOAuth2SuccessHandler.java` reads `app.oauth2.redirect-uri` (Spring relaxed binding expects `APP_OAUTH2_REDIRECT_URI`).
-> - `frontend/vite.config.js` currently proxies `/api` to a hardcoded `trycloudflare.com` URL with leading/trailing spaces. Change `target` to `http://127.0.0.1:8080` for local dev, or set `VITE_API_BASE_URL`.
+> - If no local SMTP server is listening on `SPRING_MAIL_HOST:SPRING_MAIL_PORT` (default `localhost:1025`), email OTP verification and password reset emails will fail to send.
+> - `frontend/vite.config.js` enables `resolve.preserveSymlinks: true`, which can break Vitest's `setupFiles` resolution if you run tests through a Windows junction or symlink path.
 
 Generate a valid `JWT_SECRET` in PowerShell:
 
@@ -454,8 +460,8 @@ Poll `GET /api/github/verify/requests/<request-uuid>/status` until questions are
 ## Troubleshooting
 
 ### `401 Unauthorized` or proxy failures in the frontend
-- **Cause:** `frontend/vite.config.js` currently targets a hardcoded `trycloudflare.com` URL with leading/trailing spaces instead of your local Gateway.
-- **Fix:** Update `server.proxy['/api'].target` in `frontend/vite.config.js` to `http://127.0.0.1:8080`, or set `VITE_API_BASE_URL=http://localhost:8080/api` in `frontend/.env`.
+- **Cause:** The Gateway on `:8080` is not running, or `VITE_API_BASE_URL` in `frontend/.env` points to an unreachable host/tunnel.
+- **Fix:** Ensure the Gateway is running on `http://localhost:8080` and verify `frontend/vite.config.js` proxies `/api` to `http://localhost:8080` (or update `VITE_API_BASE_URL` in `frontend/.env`).
 
 ### `403 Forbidden` on `POST`, `PUT`, `PATCH`, or `DELETE` requests
 - **Cause:** Spring Security enforces `X-XSRF-TOKEN` on cookie-authenticated mutations (except `/api/auth/login` and `/api/auth/register`). `originValidationFilter` also rejects requests whose `Origin` or `Referer` does not match allowed CORS patterns.
@@ -474,8 +480,8 @@ Poll `GET /api/github/verify/requests/<request-uuid>/status` until questions are
 - **Fix:** Change `mongodb` to `localhost` in `.env` when running outside Docker.
 
 ### Custom frontend origin blocked by CORS
-- **Cause:** `application.properties` defines `cors.allowed-origins=${CORS_ALLOWED_ORIGINS:...}`, but `SecurityConfig.java` reads `${cors.allowed-origin-patterns:...}`.
-- **Fix:** Set `CORS_ALLOWED_ORIGIN_PATTERNS` in the Gateway environment, or use one of the built-in defaults (`localhost`, `127.0.0.1`, `*.trycloudflare.com`, `*.ngrok-free.app`, `*.ngrok.app`, `*.ngrok.io`, `*.loca.lt`).
+- **Cause:** The origin does not match `cors.allowed-origin-patterns` in `application.properties`.
+- **Fix:** Set `CORS_ALLOWED_ORIGIN_PATTERNS` (or `CORS_ALLOWED_ORIGINS`) in the Gateway environment, or use one of the built-in defaults (`localhost`, `127.0.0.1`, `*.trycloudflare.com`, `*.ngrok-free.app`, `*.ngrok.app`, `*.ngrok.io`, `*.loca.lt`).
 
 ### Gateway fails on startup in `JwtService`
 - **Cause:** `JwtService` decodes `JWT_SECRET` as Base64 and passes it to `Keys.hmacShaKeyFor(...)`, which requires at least 32 decoded bytes.
@@ -503,12 +509,12 @@ Poll `GET /api/github/verify/requests/<request-uuid>/status` until questions are
 | :--- | :--- | :--- |
 | Infra + Node services | `docker compose up -d --build` | Start Redis, Kafka, Kafka UI, MongoDB, roadmap & GitHub services |
 | Gateway | `cd gateway && ./mvnw spring-boot:run` | Run Spring Boot API (`:8080`) |
-| Gateway tests | `cd gateway && ./mvnw test` | Run JUnit tests (`11` test files) |
+| Gateway tests | `cd gateway && ./mvnw test` | Run JUnit tests (`24` test files) |
 | Frontend | `cd frontend && npm run dev` | Run Vite dev server (`:5173`) |
 | Frontend build | `cd frontend && npm run build` | Production Vite build |
-| Frontend checks | `cd frontend && npm test && npm run lint` | Run Vitest (`12` test files) and ESLint |
+| Frontend checks | `cd frontend && npm test && npm run lint` | Run Vitest (`18` test files) and ESLint |
 | Revision service | `cd services/revision-roadmap-service && npm test` | Run Node test runner (`2` test files) |
-| GitHub service | `cd services/github-verification-service && npm test` | Run Node test runner (`4` test files) |
+| GitHub service | `cd services/github-verification-service && npm test` | Run Node test runner (`5` test files) |
 | Code runner | `cd services/code-execution-engine && npm test` | Run Node test runner (`1` test file) |
 | Windows launcher | `.\run.ps1 [-Test] [-StopDockerOnExit]` | Start stack + Cloudflare Quick Tunnel |
 
@@ -520,6 +526,13 @@ Poll `GET /api/github/verify/requests/<request-uuid>/status` until questions are
 | `GET` | `/api/auth/csrf` | Public | Issues `XSRF-TOKEN` cookie |
 | `POST` | `/api/auth/register` | Public | Creates `USER` account |
 | `POST` | `/api/auth/login` | Public | Sets HttpOnly `access_token` & `refresh_token` cookies |
+| `POST` | `/api/auth/verify-email` | Public | Verifies email with OTP code |
+| `POST` | `/api/auth/resend-verification` | Public | Resends email verification OTP |
+| `POST` | `/api/auth/password/forgot` | Public | Sends password reset OTP email |
+| `POST` | `/api/auth/password/reset` | Public | Resets password using OTP |
+| `POST` | `/api/auth/password/change` | Auth | Changes password for signed-in user |
+| `POST` | `/api/auth/mentor/register` | Public | Registers a `MENTOR` account |
+| `POST` | `/api/auth/mentor/login` | Public | Logs in a `MENTOR` account |
 | `POST` | `/api/auth/refresh` | Refresh cookie | Rotates refresh token and issues new access cookie |
 | `POST` | `/api/auth/logout` | Public | Revokes current session and clears cookies |
 | `POST` | `/api/auth/logout-all` | Auth | Revokes all sessions for the user |
@@ -555,8 +568,29 @@ Poll `GET /api/github/verify/requests/<request-uuid>/status` until questions are
 | `GET` | `/api/github/verify/requests/{requestId}/status` | Auth | Polls by `requestId` |
 | `GET` | `/api/github/verify/sessions/{sessionId}/status` | Auth | Polls by `sessionId` |
 | `GET` | `/api/github/verify/sessions` | Auth | Lists tracked verification sessions |
+| `GET` | `/api/major-projects/random` | Auth | Returns a random major project question |
 | `POST` | `/api/code-verification/verify` | Auth | Stub — returns `501 Not Implemented` |
-| `POST` | `/api/mentor/tracks` | `MENTOR` / `ADMIN` | Creates a new track |
+| `GET` | `/api/student/tracks` | Auth | Lists published tracks for discovery |
+| `POST` | `/api/tracks/{trackId}/enroll` | Auth | Enrolls student in a track |
+| `POST` | `/api/mentor/join` | Auth | Connects a student to a mentor |
+| `POST` | `/api/mentor/onboard` | `MENTOR` | Onboards mentor profile |
+| `GET` | `/api/mentor/profile` | `MENTOR` | Returns mentor profile |
+| `GET` | `/api/mentor/dashboard` | `MENTOR` | Mentor dashboard summary metrics |
+| `GET` | `/api/mentor/categories` | `MENTOR` | Lists active skill categories |
+| `GET` | `/api/mentor/students` | `MENTOR` | Lists connected students |
+| `GET` | `/api/mentor/students/{studentId}/progress` | `MENTOR` | Detailed student progress (optional `?trackId=`) |
+| `GET`/`POST` | `/api/mentor/tracks` | `MENTOR` | Lists or creates mentor-owned tracks |
+| `POST` | `/api/mentor/tracks/{id}/publish` | `MENTOR` | Publishes a mentor track |
+| `GET`/`POST` | `/api/mentor/tracks/{id}/skills` | `MENTOR` | Lists or adds skills in a track |
+| `PUT`/`DELETE` | `/api/mentor/tracks/{id}/skills/{skillId}` | `MENTOR` | Updates or deletes a track skill |
+| `PUT` | `/api/mentor/tracks/{id}/skills/{skillId}/prerequisites` | `MENTOR` | Updates skill prerequisite edges |
+| `GET`/`POST` | `/api/mentor/tracks/{trackId}/skills/{skillId}/assessments` | `MENTOR` | Manages skill assessment questions |
+| `POST` | `/api/mentor/tracks/{trackId}/skills/{skillId}/resources` | `MENTOR` | Adds learning resources to a skill |
+| `POST` | `/api/mentor/tracks/{trackId}/ai/skills` | `MENTOR` | Queues AI skill draft generation over Kafka |
+| `POST` | `/api/mentor/tracks/{trackId}/skills/{skillId}/ai/assessments` | `MENTOR` | Queues AI assessment draft generation over Kafka |
+| `GET` | `/api/mentor/tracks/{trackId}/ai/draft` | `MENTOR` | Fetches latest AI draft for a track |
+| `POST` | `/api/mentor/tracks/{trackId}/ai/draft/approve` | `MENTOR` | Approves and saves an AI draft |
+| `GET` | `/api/mentor/tracks/{trackId}/students` | `MENTOR` | Lists students enrolled in a mentor track |
 
 ### Microservice endpoints & tooling
 
@@ -573,6 +607,7 @@ All `/api/*` routes on the three Node.js microservices require the `x-internal-s
 ### Kafka topics
 
 - `roadmap.revision.requested`, `roadmap.revision.completed`, `roadmap.revision.requested.dlt`
+- `mentor.ai.requested`, `mentor.ai.completed`, `mentor.ai.requested.dlt`
 - `github.verification.requested`, `github.verification.requested.dlt`, `github.verification.questions.generated`
 - `github.verification.submission.requested`, `github.verification.submission.requested.dlt`, `github.verification.completed`
 
@@ -582,9 +617,9 @@ All `/api/*` routes on the three Node.js microservices require the `x-internal-s
 
 ### Limitations
 
-- `services/code-execution-engine` supports only `java` (`sourceCode` and `stdin` max 64 KB each, 10s compile timeout, 3s run timeout) and is not called by the Gateway yet.
+- `services/code-execution-engine` supports only `java` (`sourceCode` and `stdin` max 64 KB each, 10s compile timeout, 3s run timeout), requires the `eclipse-temurin:21-jdk` image locally, and is not called by the Gateway yet.
 - `github-verification-service` sends at most **6 source files** / **8,000 characters** per repo snapshot to Groq.
-- Gateway async status stores are in-memory (`5,000` entry cap) and reset on restart.
+- Gateway async status stores are in-memory (`5,000` entry cap, evicting oldest entries) and reset on restart.
 - `FlywayConfig` runs `flyway.repair()` and sets `validateOnMigrate(false)`, alongside `spring.jpa.hibernate.ddl-auto=update`. Review before running against shared production databases.
 - A leftover `roadmap-service/` folder at the repository root contains only `node_modules/`. The active service lives in `services/revision-roadmap-service/`.
 - `GitHubVerificationClient.java` exists in `gateway/` but is unused; verification runs over Kafka.
@@ -592,6 +627,7 @@ All `/api/*` routes on the three Node.js microservices require the `x-internal-s
 ### Security notes
 
 - Replace the default `INTERNAL_API_KEY` (`my-super-secret-internal-key`) across all services and the Gateway before exposing any port.
+- In `RateLimitProperties.java`, the default rules for auth, OTP, password reset, and GitHub verification endpoints are currently commented out (only 4 milestone/assessment/revision rules are active). Re-enable them before deploying outside local development.
 - `app.cookie.secure` defaults to `false` for local HTTP. Set `APP_COOKIE_SECURE=true` behind HTTPS.
 - `application.properties` enables `server.error.include-message=always`, `server.error.include-binding-errors=always`, and `logging.level.com.aiupskillingplatform=DEBUG`. Tighten these outside local development.
 - `originValidationFilter` validates `Origin`/`Referer` headers for unsafe HTTP methods when `access_token` or `refresh_token` cookies are present.
