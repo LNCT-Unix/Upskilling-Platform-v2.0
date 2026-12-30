@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import StudentMentorSection from "./StudentMentorSection";
 
 // One reusable block, so all 4 blocks look the same size and style
 function Card({ title, children }) {
@@ -81,6 +82,8 @@ export default function Dashboard() {
             The roadmap and assessment results unlock after you finish your first assessment.
           </p>
         )}
+
+        <StudentMentorSection />
       </div>
     </div>
   );

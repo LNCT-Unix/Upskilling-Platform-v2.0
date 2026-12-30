@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { API_BASE_URL } from "../../api/config";
 import { apiFetch } from "../../api/auth";
+import MentorSkillManagement from "./MentorSkillManagement";
 
 function Card({ title, children }) {
   return (
@@ -275,8 +276,8 @@ export default function MentorDashboard() {
                     )}
                     {studentProgress && (
                       <p className="text-xs text-slate-500">
-                        Mastered Skills: {studentProgress.masteredSkillsCount ?? 0} /{" "}
-                        {studentProgress.totalSkillsCount ?? 0}
+                        Mastered Skills: {studentProgress.completedSkills ?? 0} /{" "}
+                        {studentProgress.totalSkills ?? 0}
                       </p>
                     )}
                   </div>
@@ -291,14 +292,7 @@ export default function MentorDashboard() {
           )}
 
           {/* Section 3: Skill Management */}
-          {activeTab === "skills" && (
-            <Card title="Skill Management">
-              <p className="text-sm text-slate-500">
-                Track-scoped skill management is available through the Mentor Track APIs. A
-                mentor track listing endpoint is not yet exposed for this view.
-              </p>
-            </Card>
-          )}
+          {activeTab === "skills" && <MentorSkillManagement />}
         </>
       )}
     </div>
