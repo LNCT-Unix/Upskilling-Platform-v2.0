@@ -60,6 +60,9 @@ function App() {
           <Route path="/verify-email" element={<VerifyEmail />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/oauth2/callback" element={<OAuthCallback />} />
+          <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+          <Route path="/terms-of-service" element={<TermsOfService />} />
+          <Route path="/cookie-policy" element={<CookiePolicy />} />
 
           {/* Full-screen coding workspace */}
           <Route element={<RequireRole allowedRoles={["USER"]} />}>
@@ -100,9 +103,6 @@ function App() {
 
             {/* Temporary local preview route for GitHub Repository UI without login or GitHub auth */}
             <Route path="/github/repo-preview" element={<Profile repoPreview />} />
-            <Route path="/privacy-policy" element={<PrivacyPolicy />} />
-            <Route path="/terms-of-service" element={<TermsOfService />} />
-            <Route path="/cookie-policy" element={<CookiePolicy />} />
           </Route>
 
           {/* Catch-all redirect */}
