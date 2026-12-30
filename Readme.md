@@ -34,12 +34,6 @@
 
 ---
 
-## Demo
-
-> **TODO:** Add a GIF or screenshots of the running web app with a one-line caption (skill graph, roadmap, milestone quiz, and GitHub verification flow). No live UI screenshots exist in this repository yet.
-
----
-
 ## What it does
 
 - **Skill graph (`DAG`)**: Displays 33 seeded `backend-development` skills and 30 prerequisite edges as a **DAG** (Directed Acyclic Graph — a one-way graph with no loops).
