@@ -192,6 +192,11 @@ public class SecurityConfig {
 
                                                 .requestMatchers(
                                                                 HttpMethod.POST,
+                                                                "/api/mentor/onboard")
+                                                .authenticated()
+
+                                                .requestMatchers(
+                                                                HttpMethod.POST,
                                                                 "/api/mentor/join")
                                                 .hasRole("USER")
 

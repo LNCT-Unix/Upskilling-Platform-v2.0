@@ -187,4 +187,15 @@ class AuthOtpControllerSecurityTest {
                 .andExpect(jsonPath("$.emailVerified").value(true))
                 .andExpect(jsonPath("$.verificationRequired").value(false));
     }
+
+    @Test
+    void changePassword_requiresAuthentication() throws Exception {
+        mockMvc.perform(post("/api/auth/password/change")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"currentPassword":"OldPassword123!","newPassword":"NewPassword123!"}
+                                """))
+                .andExpect(status().isUnauthorized());
+    }
 }

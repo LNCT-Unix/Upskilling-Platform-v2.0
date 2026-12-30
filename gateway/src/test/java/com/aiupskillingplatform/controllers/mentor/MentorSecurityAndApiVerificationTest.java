@@ -262,4 +262,33 @@ class MentorSecurityAndApiVerificationTest {
                         .header(HttpHeaders.AUTHORIZATION, studentBearer))
                 .andExpect(status().isOk());
     }
+
+    @Test
+    @DisplayName("POST /api/mentor/onboard requires authentication and uses authenticated principal")
+    void onboardEndpoint_SecurityAndPrincipal() throws Exception {
+        mockMvc.perform(post("/api/mentor/onboard"))
+                .andExpect(status().isUnauthorized());
+
+        UUID userId = UUID.randomUUID();
+        UUID profileId = UUID.randomUUID();
+        Instant now = Instant.now();
+        MentorProfileResponse profile = new MentorProfileResponse(profileId, userId, "MNT-ONBD1234", true, now, now);
+        when(mentorService.onboardMentor(any())).thenReturn(new MentorOnboardResponse(
+                userId,
+                "student@example.com",
+                java.util.Set.of(Role.USER, Role.MENTOR),
+                true,
+                true,
+                profile,
+                "Mentor capability activated for your account."
+        ));
+
+        mockMvc.perform(post("/api/mentor/onboard")
+                        .header(HttpHeaders.AUTHORIZATION, studentBearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"attacker@example.com\",\"userId\":\"" + UUID.randomUUID() + "\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.email").value("student@example.com"))
+                .andExpect(jsonPath("$.profile.mentorKey").value("MNT-ONBD1234"));
+    }
 }

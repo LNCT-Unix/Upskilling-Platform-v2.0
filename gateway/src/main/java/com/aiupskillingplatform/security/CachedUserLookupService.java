@@ -12,6 +12,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.Locale;
+import java.util.Set;
 
 @Slf4j
 @Service
@@ -38,8 +39,8 @@ public class CachedUserLookupService {
                 .map(user -> new CachedAuthUser(
                         user.getId(),
                         user.getEmail(),
-                        user.getRole(),
-                        user.getEffectiveRoles(),
+                        user.resolvePrimaryRole(),
+                        Set.copyOf(user.getEffectiveRoles()),
                         user.getStatus()
                 ))
                 .orElse(null);

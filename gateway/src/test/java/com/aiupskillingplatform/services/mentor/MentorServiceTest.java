@@ -5,6 +5,7 @@ import com.aiupskillingplatform.entities.*;
 import com.aiupskillingplatform.enums.Role;
 import com.aiupskillingplatform.enums.UserStatus;
 import com.aiupskillingplatform.repositories.*;
+import com.aiupskillingplatform.security.CachedUserLookupService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,6 +21,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -37,6 +39,7 @@ class MentorServiceTest {
     @Mock private RoadmapUserProgressRepository roadmapUserProgressRepository;
     @Mock private UserRoadmapProgressRepository userRoadmapProgressRepository;
     @Mock private UserSkillMasteryRepository userSkillMasteryRepository;
+    @Mock private CachedUserLookupService cachedUserLookupService;
 
     @InjectMocks
     private MentorService mentorService;
@@ -323,6 +326,114 @@ class MentorServiceTest {
         a.setStartedAt(completedAt.minusSeconds(600));
         a.setCompletedAt(completedAt);
         return a;
+    }
+
+    @Test
+    @DisplayName("onboardMentor adds MENTOR role, preserves USER role, creates profile, and evicts cache")
+    void onboardMentor_VerifiedUser_Success() {
+        User student = user("student@example.com", "Student One", Role.USER);
+        student.setEmailVerified(true);
+
+        when(userRepository.findByEmail("student@example.com")).thenReturn(Optional.of(student));
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(mentorProfileRepository.findByUserId(student.getId())).thenReturn(Optional.empty());
+        when(mentorProfileRepository.existsByMentorKey(anyString())).thenReturn(false);
+        when(mentorProfileRepository.saveAndFlush(any(MentorProfile.class))).thenAnswer(inv -> {
+            MentorProfile p = inv.getArgument(0);
+            p.setId(UUID.randomUUID());
+            return p;
+        });
+
+        MentorOnboardResponse response = mentorService.onboardMentor(auth("student@example.com", "ROLE_USER"));
+
+        assertTrue(response.roleAdded());
+        assertTrue(response.profileCreated());
+        assertTrue(response.roles().contains(Role.USER));
+        assertTrue(response.roles().contains(Role.MENTOR));
+        assertNotNull(response.profile());
+        assertTrue(response.profile().mentorKey().matches("^MNT-[A-HJ-NP-Z2-9]{8}$"));
+        verify(cachedUserLookupService).evictUser("student@example.com");
+    }
+
+    @Test
+    @DisplayName("onboardMentor supports GitHub OAuth user without password")
+    void onboardMentor_GithubUserWithoutPassword_Success() {
+        User githubUser = user("gh@example.com", "GH User", Role.USER);
+        githubUser.setPasswordHash(null);
+        githubUser.setGithubId("12345");
+        githubUser.setEmailVerified(true);
+
+        when(userRepository.findByEmail("gh@example.com")).thenReturn(Optional.of(githubUser));
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(mentorProfileRepository.findByUserId(githubUser.getId())).thenReturn(Optional.empty());
+        when(mentorProfileRepository.existsByMentorKey(anyString())).thenReturn(false);
+        when(mentorProfileRepository.saveAndFlush(any(MentorProfile.class))).thenAnswer(inv -> {
+            MentorProfile p = inv.getArgument(0);
+            p.setId(UUID.randomUUID());
+            return p;
+        });
+
+        MentorOnboardResponse response = mentorService.onboardMentor(auth("gh@example.com", "ROLE_USER"));
+
+        assertTrue(response.roleAdded());
+        assertTrue(response.profileCreated());
+        assertEquals(Set.of(Role.USER, Role.MENTOR), response.roles());
+        verify(cachedUserLookupService).evictUser("gh@example.com");
+    }
+
+    @Test
+    @DisplayName("onboardMentor rejects unverified user with 403")
+    void onboardMentor_UnverifiedUser_Rejected() {
+        User unverified = user("unverified@example.com", "Unverified", Role.USER);
+        unverified.setEmailVerified(false);
+        when(userRepository.findByEmail("unverified@example.com")).thenReturn(Optional.of(unverified));
+
+        ResponseStatusException ex = assertThrows(
+                ResponseStatusException.class,
+                () -> mentorService.onboardMentor(auth("unverified@example.com", "ROLE_USER"))
+        );
+
+        assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
+        verify(userRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(mentorProfileRepository, cachedUserLookupService);
+    }
+
+    @Test
+    @DisplayName("onboardMentor is idempotent for existing mentor with profile")
+    void onboardMentor_ExistingMentor_Idempotent() {
+        User mentor = user("mentor@example.com", "Mentor One", Role.MENTOR);
+        mentor.setEmailVerified(true);
+        MentorProfile existing = profile(mentor, "MNT-ABCD2345", true);
+
+        when(userRepository.findByEmail("mentor@example.com")).thenReturn(Optional.of(mentor));
+        when(mentorProfileRepository.findByUserId(mentor.getId())).thenReturn(Optional.of(existing));
+
+        MentorOnboardResponse response = mentorService.onboardMentor(auth("mentor@example.com", "ROLE_MENTOR"));
+
+        assertFalse(response.roleAdded());
+        assertFalse(response.profileCreated());
+        assertEquals("MNT-ABCD2345", response.profile().mentorKey());
+        verify(userRepository, never()).saveAndFlush(any());
+        verify(mentorProfileRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(cachedUserLookupService);
+    }
+
+    @Test
+    @DisplayName("onboardMentor does not evict cache when profile creation fails")
+    void onboardMentor_ProfileFailure_NoCacheEviction() {
+        User student = user("fail@example.com", "Fail User", Role.USER);
+        student.setEmailVerified(true);
+        when(userRepository.findByEmail("fail@example.com")).thenReturn(Optional.of(student));
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(mentorProfileRepository.findByUserId(student.getId())).thenReturn(Optional.empty());
+        when(mentorProfileRepository.existsByMentorKey(anyString())).thenReturn(true);
+
+        assertThrows(
+                ResponseStatusException.class,
+                () -> mentorService.onboardMentor(auth("fail@example.com", "ROLE_USER"))
+        );
+
+        verifyNoInteractions(cachedUserLookupService);
     }
 
     private AssessmentResponseRepository.AttemptCorrectCount correctCount(UUID attemptId, long count) {

@@ -2,8 +2,10 @@ package com.aiupskillingplatform.services.mentor;
 
 import com.aiupskillingplatform.dto.mentor.*;
 import com.aiupskillingplatform.entities.*;
+import com.aiupskillingplatform.enums.Role;
 import com.aiupskillingplatform.enums.UserStatus;
 import com.aiupskillingplatform.repositories.*;
+import com.aiupskillingplatform.security.CachedUserLookupService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -14,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.security.SecureRandom;
+import java.time.Instant;
 import java.util.*;
 
 @Service
@@ -33,13 +36,59 @@ public class MentorService {
     private final UserRepository userRepository;
     private final AssessmentAttemptRepository assessmentAttemptRepository;
     private final AssessmentResponseRepository assessmentResponseRepository;
+    private final CachedUserLookupService cachedUserLookupService;
 
     public record ProfileResult(MentorProfileResponse profile, boolean created) {}
 
     @Transactional
+    public MentorOnboardResponse onboardMentor(Authentication authentication) {
+        User user = getAuthenticatedUser(authentication);
+        if (user.getStatus() != UserStatus.ACTIVE) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "User account is disabled");
+        }
+        if (!user.isEmailVerified()) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Email must be verified before activating mentor capability"
+            );
+        }
+
+        boolean roleAdded = false;
+        if (!user.hasRole(Role.MENTOR)) {
+            user.addRole(Role.MENTOR);
+            user.setUpdatedAt(Instant.now());
+            user = userRepository.saveAndFlush(user);
+            roleAdded = true;
+        }
+
+        ProfileResult profileResult = ensureProfileExists(user);
+        if (roleAdded && cachedUserLookupService != null) {
+            cachedUserLookupService.evictUser(user.getEmail());
+        }
+
+        String message = roleAdded
+                ? "Mentor capability activated for your account."
+                : "Mentor capability is already active for your account.";
+
+        return new MentorOnboardResponse(
+                user.getId(),
+                user.getEmail(),
+                user.getEffectiveRoles(),
+                roleAdded,
+                profileResult.created(),
+                profileResult.profile(),
+                message
+        );
+    }
+
+    @Transactional
     public ProfileResult createOrGetProfile(Authentication authentication) {
         User mentorUser = getAuthenticatedUser(authentication);
+        return ensureProfileExists(mentorUser);
+    }
 
+    @Transactional
+    public ProfileResult ensureProfileExists(User mentorUser) {
         Optional<MentorProfile> existing = mentorProfileRepository.findByUserId(mentorUser.getId());
         if (existing.isPresent()) {
             return new ProfileResult(toProfileResponse(existing.get()), false);
@@ -82,7 +131,9 @@ public class MentorService {
                         "Mentor key not found"
                 ));
 
-        if (!mentorProfile.isActive() || mentorProfile.getUser().getStatus() != UserStatus.ACTIVE) {
+        if (!mentorProfile.isActive()
+                || mentorProfile.getUser().getStatus() != UserStatus.ACTIVE
+                || !mentorProfile.getUser().hasRole(Role.MENTOR)) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "This mentor is currently inactive and cannot accept new students"

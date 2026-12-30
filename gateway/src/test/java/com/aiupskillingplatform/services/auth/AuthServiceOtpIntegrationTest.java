@@ -1,6 +1,7 @@
 package com.aiupskillingplatform.services.auth;
 
 import com.aiupskillingplatform.dto.auth.AuthResponse;
+import com.aiupskillingplatform.dto.auth.ChangePasswordRequest;
 import com.aiupskillingplatform.dto.auth.LoginRequest;
 import com.aiupskillingplatform.dto.auth.RegisterRequest;
 import com.aiupskillingplatform.dto.auth.RegisterResponse;
@@ -12,6 +13,7 @@ import com.aiupskillingplatform.enums.Role;
 import com.aiupskillingplatform.enums.UserStatus;
 import com.aiupskillingplatform.repositories.UserRepository;
 import com.aiupskillingplatform.security.CachedUserLookupService;
+import com.aiupskillingplatform.services.mentor.MentorService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -49,6 +51,9 @@ class AuthServiceOtpIntegrationTest {
     @Mock
     private OtpService otpService;
 
+    @Mock
+    private MentorService mentorService;
+
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(4);
     private AuthService authService;
 
@@ -60,7 +65,8 @@ class AuthServiceOtpIntegrationTest {
                 jwtService,
                 cachedUserLookupService,
                 userSessionService,
-                otpService
+                otpService,
+                mentorService
         );
     }
 
@@ -102,6 +108,7 @@ class AuthServiceOtpIntegrationTest {
         assertEquals(Role.MENTOR, response.role());
         verify(otpService).sendOtp("mentor@example.com", OtpPurpose.EMAIL_VERIFICATION);
         verifyNoInteractions(userSessionService);
+        verifyNoInteractions(mentorService);
     }
 
     @Test
@@ -162,6 +169,32 @@ class AuthServiceOtpIntegrationTest {
         assertEquals(Role.MENTOR, response.user().role());
         verify(otpService).verifyOtp("verify@example.com", OtpPurpose.EMAIL_VERIFICATION, "123456");
         verify(cachedUserLookupService).evictUser("verify@example.com");
+        verify(mentorService).ensureProfileExists(pending);
+    }
+
+    @Test
+    void verifyEmail_invalidOtpDoesNotCreateMentorProfile_andUserVerificationDoesNotCreateMentorProfile() {
+        User pendingMentor = userWith("badotp@example.com", Role.MENTOR, false, "Password123!");
+        when(userRepository.findByEmail("badotp@example.com")).thenReturn(Optional.of(pendingMentor));
+        doThrow(new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid or expired verification code"))
+                .when(otpService).verifyOtp("badotp@example.com", OtpPurpose.EMAIL_VERIFICATION, "000000");
+
+        assertThrows(
+                ResponseStatusException.class,
+                () -> authService.verifyEmail(new VerifyEmailRequest("badotp@example.com", "000000"), "JUnit", "127.0.0.1")
+        );
+        verifyNoInteractions(mentorService);
+
+        User pendingStudent = userWith("studentverify@example.com", Role.USER, false, "Password123!");
+        when(userRepository.findByEmail("studentverify@example.com")).thenReturn(Optional.of(pendingStudent));
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+        UUID sessionId = UUID.randomUUID();
+        when(userSessionService.createSession(eq(pendingStudent), any(), any()))
+                .thenReturn(new UserSessionService.CreatedSession(sessionId, sessionId + ".sec"));
+        when(jwtService.generateAccessToken(pendingStudent, sessionId)).thenReturn("student-jwt");
+
+        authService.verifyEmail(new VerifyEmailRequest("studentverify@example.com", "123456"), "JUnit", "127.0.0.1");
+        verifyNoInteractions(mentorService);
     }
 
     @Test
@@ -259,38 +292,53 @@ class AuthServiceOtpIntegrationTest {
     }
 
     @Test
-    void existingVerifiedUser_canBecomeMentorWithSameEmailAndLogInAsBothRoles() {
-        User existingUser = userWith("dual@example.com", Role.USER, true, "Correct123!");
-        when(userRepository.findByEmail("dual@example.com")).thenReturn(Optional.of(existingUser));
-        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+    void unauthenticatedRegistration_cannotClaimOrModifyExistingVerifiedUserOrMentorAccount() {
+        User verifiedMentor = userWith("mentor@example.com", Role.MENTOR, true, "Correct123!");
+        when(userRepository.findByEmail("mentor@example.com")).thenReturn(Optional.of(verifiedMentor));
 
-        RegisterResponse response = authService.registerMentor(
-                new RegisterRequest("Dual@Example.com", "Correct123!", "Dual Role User")
+        ResponseStatusException claimByUserSignup = assertThrows(
+                ResponseStatusException.class,
+                () -> authService.register(new RegisterRequest("mentor@example.com", "Correct123!", "Attacker"))
         );
+        assertEquals(HttpStatus.CONFLICT, claimByUserSignup.getStatusCode());
+        assertEquals("An account with this email already exists. Please log in instead.", claimByUserSignup.getReason());
+        assertFalse(verifiedMentor.hasRole(Role.USER));
+        assertTrue(verifiedMentor.hasRole(Role.MENTOR));
+        verify(userRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(otpService, cachedUserLookupService);
 
-        assertEquals(existingUser.getId(), response.id());
-        assertEquals(Role.MENTOR, response.role());
-        assertTrue(response.emailVerified());
-        assertFalse(response.verificationRequired());
-        assertTrue(existingUser.hasRole(Role.USER));
-        assertTrue(existingUser.hasRole(Role.MENTOR));
-        verify(userRepository).saveAndFlush(existingUser);
-        verify(cachedUserLookupService).evictUser("dual@example.com");
-        verifyNoInteractions(otpService);
+        User verifiedUser = userWith("student@example.com", Role.USER, true, "Correct123!");
+        when(userRepository.findByEmail("student@example.com")).thenReturn(Optional.of(verifiedUser));
+
+        ResponseStatusException claimByMentorSignup = assertThrows(
+                ResponseStatusException.class,
+                () -> authService.registerMentor(new RegisterRequest("student@example.com", "Correct123!", "Attacker"))
+        );
+        assertEquals(HttpStatus.CONFLICT, claimByMentorSignup.getStatusCode());
+        assertEquals("An account with this email already exists. Please log in instead.", claimByMentorSignup.getReason());
+        assertFalse(verifiedUser.hasRole(Role.MENTOR));
+        verify(userRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(otpService, cachedUserLookupService);
+    }
+
+    @Test
+    void dualRoleAccount_canLogInAsBothUserAndMentor() {
+        User dualRole = userWith("dual@example.com", Role.USER, true, "Correct123!");
+        dualRole.addRole(Role.MENTOR);
+        when(userRepository.findByEmail("dual@example.com")).thenReturn(Optional.of(dualRole));
 
         UUID sessionA = UUID.randomUUID();
         UUID sessionB = UUID.randomUUID();
-        when(userSessionService.createSession(eq(existingUser), any(), any()))
+        when(userSessionService.createSession(eq(dualRole), any(), any()))
                 .thenReturn(new UserSessionService.CreatedSession(sessionA, sessionA + ".secA"))
                 .thenReturn(new UserSessionService.CreatedSession(sessionB, sessionB + ".secB"));
-        when(jwtService.generateAccessToken(existingUser, sessionA)).thenReturn("student-jwt");
-        when(jwtService.generateAccessToken(existingUser, sessionB)).thenReturn("mentor-jwt");
+        when(jwtService.generateAccessToken(dualRole, sessionA)).thenReturn("student-jwt");
+        when(jwtService.generateAccessToken(dualRole, sessionB)).thenReturn("mentor-jwt");
 
         AuthResponse studentLogin = authService.login(
                 new LoginRequest("dual@example.com", "Correct123!"), "ua", "127.0.0.1"
         );
         assertEquals("student-jwt", studentLogin.accessToken());
-        assertEquals(Role.USER, studentLogin.user().role());
         assertTrue(studentLogin.user().roles().contains(Role.USER));
         assertTrue(studentLogin.user().roles().contains(Role.MENTOR));
 
@@ -298,25 +346,43 @@ class AuthServiceOtpIntegrationTest {
                 new LoginRequest("dual@example.com", "Correct123!"), "ua", "127.0.0.1"
         );
         assertEquals("mentor-jwt", mentorLogin.accessToken());
-        assertEquals(Role.MENTOR, mentorLogin.user().role());
         assertTrue(mentorLogin.user().roles().contains(Role.USER));
         assertTrue(mentorLogin.user().roles().contains(Role.MENTOR));
     }
 
     @Test
-    void existingVerifiedUser_wrongPasswordRejectedWhenAddingMentorRole() {
-        User existingUser = userWith("dual@example.com", Role.USER, true, "Correct123!");
-        when(userRepository.findByEmail("dual@example.com")).thenReturn(Optional.of(existingUser));
+    void changePassword_requiresCurrentPasswordForPasswordAccountsAndSupportsGithubOAuth() {
+        User passwordUser = userWith("pwuser@example.com", Role.USER, true, "OldPass123!");
+        when(userRepository.findByEmail("pwuser@example.com")).thenReturn(Optional.of(passwordUser));
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        ResponseStatusException ex = assertThrows(
+        ResponseStatusException wrongCurrent = assertThrows(
                 ResponseStatusException.class,
-                () -> authService.registerMentor(new RegisterRequest("dual@example.com", "WrongPass123!", "Dual"))
+                () -> authService.changePassword("pwuser@example.com", new ChangePasswordRequest("WrongPass!", "NewPass123!"))
         );
+        assertEquals(HttpStatus.UNAUTHORIZED, wrongCurrent.getStatusCode());
+        verify(userSessionService, never()).revokeAllSessions(any());
 
-        assertEquals(HttpStatus.UNAUTHORIZED, ex.getStatusCode());
-        assertFalse(existingUser.hasRole(Role.MENTOR));
-        verify(userRepository, never()).saveAndFlush(any());
-        verifyNoInteractions(otpService);
+        authService.changePassword("pwuser@example.com", new ChangePasswordRequest("OldPass123!", "NewPass123!"));
+        assertTrue(passwordEncoder.matches("NewPass123!", passwordUser.getPasswordHash()));
+        verify(userSessionService).revokeAllSessions(passwordUser.getId());
+        verify(cachedUserLookupService).evictUser("pwuser@example.com");
+
+        // GitHub OAuth account with no initial password can set one while authenticated
+        User githubUser = new User();
+        githubUser.setId(UUID.randomUUID());
+        githubUser.setEmail("ghuser@example.com");
+        githubUser.setFullName("GH User");
+        githubUser.setRole(Role.USER);
+        githubUser.setStatus(UserStatus.ACTIVE);
+        githubUser.setEmailVerified(true);
+        githubUser.setPasswordHash(null);
+        when(userRepository.findByEmail("ghuser@example.com")).thenReturn(Optional.of(githubUser));
+
+        authService.changePassword("ghuser@example.com", new ChangePasswordRequest(null, "InitialPass123!"));
+        assertTrue(passwordEncoder.matches("InitialPass123!", githubUser.getPasswordHash()));
+        verify(userSessionService).revokeAllSessions(githubUser.getId());
+        verify(cachedUserLookupService).evictUser("ghuser@example.com");
     }
 
     @Test
@@ -353,6 +419,19 @@ class AuthServiceOtpIntegrationTest {
                 () -> authService.loginMentor(new LoginRequest("studentonly@example.com", "Correct123!"), "ua", "127.0.0.1")
         );
         assertEquals(HttpStatus.FORBIDDEN, forbiddenEx.getStatusCode());
+
+        // Unified /api/auth/login also authenticates MENTOR-only accounts
+        UUID mentorSession = UUID.randomUUID();
+        when(userSessionService.createSession(eq(verifiedMentor), any(), any()))
+                .thenReturn(new UserSessionService.CreatedSession(mentorSession, mentorSession + ".secM"));
+        when(jwtService.generateAccessToken(verifiedMentor, mentorSession)).thenReturn("unified-mentor-jwt");
+
+        AuthResponse unifiedMentorLogin = authService.login(
+                new LoginRequest("mentor@example.com", "Correct123!"), "ua", "127.0.0.1"
+        );
+        assertEquals("unified-mentor-jwt", unifiedMentorLogin.accessToken());
+        assertEquals(Role.MENTOR, unifiedMentorLogin.user().role());
+        assertTrue(unifiedMentorLogin.user().roles().contains(Role.MENTOR));
     }
 
     private User userWith(String email, Role role, boolean verified, String rawPassword) {

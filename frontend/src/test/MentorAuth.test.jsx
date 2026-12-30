@@ -134,10 +134,11 @@ describe("Mentor Authentication & Landing Navigation", () => {
         credentials: "include",
       })
     );
-    expect(localStorage.getItem("user")).toBeNull();
-    expect(JSON.parse(localStorage.getItem("mentor_user"))).toMatchObject({
+    expect(localStorage.getItem("mentor_user")).toBeNull();
+    expect(JSON.parse(localStorage.getItem("user"))).toMatchObject({
       email: "mentor@example.com",
       role: "MENTOR",
+      roles: ["MENTOR"],
     });
 
     // Verify link navigation to Mentor Signup
@@ -153,7 +154,33 @@ describe("Mentor Authentication & Landing Navigation", () => {
     expect(screen.getByRole("heading", { name: "Create Your Mentor Account" })).toBeInTheDocument();
   });
 
-  it("hides Dashboard, Take IRT Test, View Skill Graph, and Roadmap on Mentor Dashboard", () => {
+  it("hides Dashboard, Take IRT Test, View Skill Graph, and Roadmap on Mentor Dashboard", async () => {
+    global.fetch = vi.fn((url) => {
+      if (String(url).endsWith("/mentor/profile")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({ mentorKey: "MNT-TEST0001", active: true }),
+        });
+      }
+      if (String(url).endsWith("/mentor/dashboard")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            totalStudents: 0,
+            activeStudents: 0,
+            averageIrtScore: null,
+            studentsCompletedIrt: 0,
+          }),
+        });
+      }
+      if (String(url).endsWith("/mentor/students")) {
+        return Promise.resolve({ ok: true, status: 200, json: async () => [] });
+      }
+      return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+    });
+
     render(
       <MemoryRouter initialEntries={["/mentor/dashboard"]}>
         <Routes>
@@ -166,6 +193,7 @@ describe("Mentor Authentication & Landing Navigation", () => {
     );
 
     expect(screen.getByRole("heading", { name: "Mentor Dashboard" })).toBeInTheDocument();
+    expect(await screen.findByText("MNT-TEST0001")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reports" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Dashboard" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Take IRT Test" })).not.toBeInTheDocument();

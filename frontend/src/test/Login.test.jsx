@@ -59,7 +59,7 @@ describe("Login flow", () => {
       })
     );
     expect(isAuthenticated()).toBe(true);
-    expect(getCurrentUser()).toEqual(mockUser);
+    expect(getCurrentUser()).toEqual({ ...mockUser, roles: ["USER"] });
   });
 
   it("displays backend error message on 401 invalid credentials", async () => {

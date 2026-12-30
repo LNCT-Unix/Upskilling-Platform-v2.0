@@ -153,9 +153,15 @@ export default function MentorSignup() {
 
           <input
             type="text"
+            autoComplete="name"
             placeholder="Full name"
             value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
+            disabled={loading}
+            onChange={(e) => {
+              setFullName(e.target.value);
+              if (error) setError("");
+              if (fieldErrors.fullName) setFieldErrors((f) => ({ ...f, fullName: "" }));
+            }}
             required
             className={INPUT_CLASS}
           />
@@ -164,9 +170,15 @@ export default function MentorSignup() {
           )}
           <input
             type="email"
+            autoComplete="email"
             placeholder="Email address"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            disabled={loading}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              if (error) setError("");
+              if (fieldErrors.email) setFieldErrors((f) => ({ ...f, email: "" }));
+            }}
             required
             className={INPUT_CLASS}
           />
@@ -175,9 +187,15 @@ export default function MentorSignup() {
           )}
           <input
             type="password"
+            autoComplete="new-password"
             placeholder="Password (min 8 characters)"
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            disabled={loading}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              if (error) setError("");
+              if (fieldErrors.password) setFieldErrors((f) => ({ ...f, password: "" }));
+            }}
             required
             minLength={8}
             maxLength={72}

@@ -2,13 +2,15 @@
 import { useState } from "react";
 import { useLocation, useNavigate, Link } from "react-router-dom";
 import { API_BASE_URL, getBackendOrigin } from "../../api/config";
-import { setAuthSession } from "../../api/auth";
+import { hasRole, setAuthSession } from "../../api/auth";
 
 function Login() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(
+    typeof location.state?.email === "string" ? location.state.email : ""
+  );
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [needsVerification, setNeedsVerification] = useState(false);
@@ -22,8 +24,16 @@ function Login() {
   // Email and password login
   async function handleLogin(e) {
     e.preventDefault();
+    if (loading) return;
     setError("");
     setNeedsVerification(false);
+
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password) {
+      setError("Please enter your email address and password.");
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -33,7 +43,7 @@ function Login() {
           "Content-Type": "application/json",
         },
         credentials: "include",
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: trimmedEmail, password }),
       });
 
       const data = await res.json().catch(() => ({}));
@@ -61,11 +71,15 @@ function Login() {
       setAuthSession(null, user);
 
       setSuccess(true);
-      navigate("/dashboard");
+      if (hasRole(user, "MENTOR") && !hasRole(user, "USER")) {
+        navigate("/mentor/dashboard");
+      } else {
+        navigate("/dashboard");
+      }
 
     } catch (error) {
       setError(
-        "Something went wrong. Please check your network and try again."
+        "Unable to reach the server. Please check your network connection and try again."
       );
     } finally {
       setLoading(false);
@@ -122,20 +136,31 @@ function Login() {
 
               <input
                 type="email"
+                autoComplete="email"
                 placeholder="Email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                disabled={loading}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (error) setError("");
+                  if (needsVerification) setNeedsVerification(false);
+                }}
                 required
-                className="w-full px-3 py-3 mb-4 border border-gray-200 rounded-md text-sm outline-none focus:border-purple-500"
+                className="w-full px-3 py-3 mb-4 border border-gray-200 rounded-md text-sm outline-none focus:border-purple-500 disabled:bg-gray-50"
               />
 
               <input
                 type="password"
+                autoComplete="current-password"
                 placeholder="Password"
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                disabled={loading}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (error) setError("");
+                }}
                 required
-                className="w-full px-3 py-3 mb-2 border border-gray-200 rounded-md text-sm outline-none focus:border-purple-500"
+                className="w-full px-3 py-3 mb-2 border border-gray-200 rounded-md text-sm outline-none focus:border-purple-500 disabled:bg-gray-50"
               />
 
               <div className="flex justify-end mb-4">

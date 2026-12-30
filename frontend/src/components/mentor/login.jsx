@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { API_BASE_URL } from "../../api/config";
+import { setAuthSession } from "../../api/auth";
 
 const INPUT_CLASS =
   "w-full px-3 py-3 mb-4 border border-gray-200 rounded-md text-sm outline-none focus:border-purple-500 transition-colors";
@@ -22,6 +23,7 @@ export default function MentorLogin() {
 
   async function handleLogin(e) {
     e.preventDefault();
+    if (loading) return;
     setError("");
     setNeedsVerification(false);
 
@@ -60,7 +62,7 @@ export default function MentorLogin() {
         return;
       }
 
-      localStorage.setItem("mentor_user", JSON.stringify(mentor));
+      setAuthSession(null, mentor);
       setSuccess(true);
     } catch {
       setError("Unable to reach the server. Please check your network connection and try again.");
@@ -100,19 +102,30 @@ export default function MentorLogin() {
 
             <input
               type="email"
+              autoComplete="email"
               placeholder="Email address"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              disabled={loading}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (error) setError("");
+                if (needsVerification) setNeedsVerification(false);
+              }}
               required
               className={INPUT_CLASS}
             />
             <input
               type="password"
+              autoComplete="current-password"
               placeholder="Password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              disabled={loading}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                if (error) setError("");
+              }}
               required
-              className="w-full px-3 py-3 mb-2 border border-gray-200 rounded-md text-sm outline-none focus:border-purple-500 transition-colors"
+              className="w-full px-3 py-3 mb-2 border border-gray-200 rounded-md text-sm outline-none focus:border-purple-500 transition-colors disabled:bg-gray-50"
             />
 
             <div className="flex justify-end mb-4">

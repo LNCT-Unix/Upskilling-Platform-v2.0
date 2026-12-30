@@ -18,6 +18,15 @@ public class MentorController {
 
     private final MentorService mentorService;
 
+    @PostMapping("/onboard")
+    public ResponseEntity<MentorOnboardResponse> onboard(Authentication authentication) {
+        MentorOnboardResponse response = mentorService.onboardMentor(authentication);
+        HttpStatus status = (response.roleAdded() || response.profileCreated())
+                ? HttpStatus.CREATED
+                : HttpStatus.OK;
+        return ResponseEntity.status(status).body(response);
+    }
+
     @PostMapping("/profile")
     public ResponseEntity<MentorProfileResponse> createOrGetProfile(Authentication authentication) {
         MentorService.ProfileResult result = mentorService.createOrGetProfile(authentication);

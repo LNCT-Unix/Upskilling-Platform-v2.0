@@ -3,6 +3,8 @@ import { API_BASE_URL } from "./config";
 
 const TOKEN_KEY = "token";
 const USER_KEY = "user";
+const LEGACY_MENTOR_USER_KEY = "mentor_user";
+const LEGACY_MENTOR_KEY = "mentor_unique_key";
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS", "TRACE"]);
 const NO_REFRESH_PATHS = [
   "/auth/login",
@@ -24,11 +26,45 @@ export function getAuthToken() {
   return null;
 }
 
+export function normalizeUser(user) {
+  if (!user || typeof user !== "object" || Array.isArray(user)) {
+    return null;
+  }
+
+  let rawRoles = [];
+  if (Array.isArray(user.roles)) {
+    rawRoles = user.roles;
+  } else if (typeof user.role === "string" && user.role.trim() !== "") {
+    rawRoles = [user.role];
+  }
+
+  const roles = Array.from(
+    new Set(
+      rawRoles
+        .filter((r) => typeof r === "string" && r.trim() !== "")
+        .map((r) => r.trim().toUpperCase())
+    )
+  );
+
+  return {
+    ...user,
+    roles,
+  };
+}
+
+export function hasRole(user, role) {
+  if (!user || typeof role !== "string" || role.trim() === "") {
+    return false;
+  }
+  const normalized = normalizeUser(user);
+  return normalized ? normalized.roles.includes(role.trim().toUpperCase()) : false;
+}
+
 export function getCurrentUser() {
   const user = localStorage.getItem(USER_KEY);
   if (!user) return null;
   try {
-    return JSON.parse(user);
+    return normalizeUser(JSON.parse(user));
   } catch {
     return null;
   }
@@ -36,13 +72,18 @@ export function getCurrentUser() {
 
 export function setAuthSession(_token, user) {
   if (user) {
-    localStorage.setItem(USER_KEY, JSON.stringify(user));
+    const normalized = normalizeUser(user);
+    if (normalized) {
+      localStorage.setItem(USER_KEY, JSON.stringify(normalized));
+    }
   }
 }
 
 export function clearAuthSession() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
+  localStorage.removeItem(LEGACY_MENTOR_USER_KEY);
+  localStorage.removeItem(LEGACY_MENTOR_KEY);
   localStorage.removeItem("github_connection");
 }
 

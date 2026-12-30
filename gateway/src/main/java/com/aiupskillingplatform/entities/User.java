@@ -69,7 +69,7 @@ public class User {
             return false;
         }
         if (this.roles != null && !this.roles.isEmpty()) {
-            return this.roles.contains(targetRole) || this.role == targetRole;
+            return this.roles.contains(targetRole);
         }
         return this.role == targetRole;
     }
@@ -85,20 +85,35 @@ public class User {
             this.roles.add(this.role);
         }
         this.roles.add(newRole);
-        if (this.role == null) {
-            this.role = newRole;
-        }
+        this.role = resolvePrimaryRole();
     }
 
     public Set<Role> getEffectiveRoles() {
         Set<Role> effective = new LinkedHashSet<>();
-        if (this.roles != null) {
+        if (this.roles != null && !this.roles.isEmpty()) {
             effective.addAll(this.roles);
-        }
-        if (effective.isEmpty() && this.role != null) {
+        } else if (this.role != null) {
             effective.add(this.role);
         }
         return Collections.unmodifiableSet(effective);
+    }
+
+    /**
+     * Derives the legacy single-role value deterministically from the authoritative
+     * roles collection using precedence: ADMIN > MENTOR > USER.
+     */
+    public Role resolvePrimaryRole() {
+        Set<Role> effective = getEffectiveRoles();
+        if (effective.contains(Role.ADMIN)) {
+            return Role.ADMIN;
+        }
+        if (effective.contains(Role.MENTOR)) {
+            return Role.MENTOR;
+        }
+        if (effective.contains(Role.USER)) {
+            return Role.USER;
+        }
+        return Role.USER;
     }
 
     @PrePersist
@@ -110,6 +125,7 @@ public class User {
         if (this.roles.isEmpty() && this.role != null) {
             this.roles.add(this.role);
         }
+        this.role = resolvePrimaryRole();
     }
 
 

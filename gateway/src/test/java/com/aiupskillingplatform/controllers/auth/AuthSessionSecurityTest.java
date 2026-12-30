@@ -264,4 +264,47 @@ class AuthSessionSecurityTest {
                 .andExpect(jsonPath("$.status").value(409))
                 .andExpect(jsonPath("$.message").value("Email already registered"));
     }
+
+    @Test
+    void me_returnsAuthoritativeRolesAndDeterministicLegacyRoleForDualRoleAndAdmin() throws Exception {
+        User dualUser = new User();
+        dualUser.setId(UUID.randomUUID());
+        dualUser.setEmail("dual@example.com");
+        dualUser.setFullName("Dual Role");
+        dualUser.setStatus(UserStatus.ACTIVE);
+        dualUser.setRole(Role.USER);
+        dualUser.setRoles(new java.util.LinkedHashSet<>(List.of(Role.USER, Role.MENTOR)));
+
+        UUID dualSession = UUID.randomUUID();
+        String dualToken = jwtService.generateAccessToken(dualUser, dualSession);
+        when(cachedUserLookupService.findByEmail("dual@example.com"))
+                .thenReturn(new CachedAuthUser(dualUser.getId(), "dual@example.com", Role.MENTOR, java.util.Set.of(Role.USER, Role.MENTOR), UserStatus.ACTIVE));
+        when(userSessionService.isSessionActive(dualSession, dualUser.getId())).thenReturn(true);
+        when(userRepository.findByEmail("dual@example.com")).thenReturn(Optional.of(dualUser));
+
+        mockMvc.perform(get("/api/auth/me").cookie(new Cookie("access_token", dualToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("MENTOR"))
+                .andExpect(jsonPath("$.roles", org.hamcrest.Matchers.containsInAnyOrder("USER", "MENTOR")));
+
+        User adminUser = new User();
+        adminUser.setId(UUID.randomUUID());
+        adminUser.setEmail("admin@example.com");
+        adminUser.setFullName("Admin User");
+        adminUser.setStatus(UserStatus.ACTIVE);
+        adminUser.setRole(Role.ADMIN);
+        adminUser.setRoles(new java.util.LinkedHashSet<>(List.of(Role.ADMIN)));
+
+        UUID adminSession = UUID.randomUUID();
+        String adminToken = jwtService.generateAccessToken(adminUser, adminSession);
+        when(cachedUserLookupService.findByEmail("admin@example.com"))
+                .thenReturn(new CachedAuthUser(adminUser.getId(), "admin@example.com", Role.ADMIN, java.util.Set.of(Role.ADMIN), UserStatus.ACTIVE));
+        when(userSessionService.isSessionActive(adminSession, adminUser.getId())).thenReturn(true);
+        when(userRepository.findByEmail("admin@example.com")).thenReturn(Optional.of(adminUser));
+
+        mockMvc.perform(get("/api/auth/me").cookie(new Cookie("access_token", adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("ADMIN"))
+                .andExpect(jsonPath("$.roles", org.hamcrest.Matchers.contains("ADMIN")));
+    }
 }

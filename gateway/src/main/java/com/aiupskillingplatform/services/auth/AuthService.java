@@ -1,6 +1,7 @@
 package com.aiupskillingplatform.services.auth;
 
 import com.aiupskillingplatform.dto.auth.AuthResponse;
+import com.aiupskillingplatform.dto.auth.ChangePasswordRequest;
 import com.aiupskillingplatform.dto.auth.LoginRequest;
 import com.aiupskillingplatform.dto.auth.RegisterRequest;
 import com.aiupskillingplatform.dto.auth.RegisterResponse;
@@ -13,6 +14,8 @@ import com.aiupskillingplatform.enums.Role;
 import com.aiupskillingplatform.enums.UserStatus;
 import com.aiupskillingplatform.repositories.UserRepository;
 import com.aiupskillingplatform.security.CachedUserLookupService;
+import com.aiupskillingplatform.services.mentor.MentorService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -33,6 +36,7 @@ public class AuthService {
     private final CachedUserLookupService cachedUserLookupService;
     private final UserSessionService userSessionService;
     private final OtpService otpService;
+    private final MentorService mentorService;
 
     public AuthService(
             UserRepository userRepository,
@@ -42,12 +46,26 @@ public class AuthService {
             UserSessionService userSessionService,
             OtpService otpService
     ) {
+        this(userRepository, passwordEncoder, jwtService, cachedUserLookupService, userSessionService, otpService, null);
+    }
+
+    @Autowired
+    public AuthService(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            JwtService jwtService,
+            CachedUserLookupService cachedUserLookupService,
+            UserSessionService userSessionService,
+            OtpService otpService,
+            MentorService mentorService
+    ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.cachedUserLookupService = cachedUserLookupService;
         this.userSessionService = userSessionService;
         this.otpService = otpService;
+        this.mentorService = mentorService;
     }
 
     @Transactional
@@ -66,64 +84,22 @@ public class AuthService {
         Optional<User> existingOpt = userRepository.findByEmail(email);
         if (existingOpt.isPresent()) {
             User existing = existingOpt.get();
-            if (existing.getStatus() != UserStatus.ACTIVE) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already registered");
-            }
-
-            if (existing.hasRole(role)) {
-                if (existing.isEmailVerified()) {
-                    throw new ResponseStatusException(
-                            HttpStatus.CONFLICT,
-                            role == Role.MENTOR
-                                    ? "An account with this email is already registered as a mentor. Please log in instead."
-                                    : "An account with this email is already registered. Please log in instead."
-                    );
-                }
-                otpService.sendOtp(existing.getEmail(), OtpPurpose.EMAIL_VERIFICATION);
-                return toRegisterResponse(
-                        existing,
-                        role,
-                        true,
-                        "Registration pending verification. A verification code has been sent to your email."
-                );
-            }
-
-            if (!existing.isEmailVerified()) {
+            // Never allow unauthenticated registration to modify, claim, or enumerate existing verified accounts.
+            if (existing.isEmailVerified()
+                    || existing.getStatus() != UserStatus.ACTIVE
+                    || !existing.hasRole(role)) {
                 throw new ResponseStatusException(
                         HttpStatus.CONFLICT,
-                        role == Role.MENTOR
-                                ? "This email has an unverified student account. Please verify your email first before adding the mentor role."
-                                : "This email has an unverified mentor account. Please verify your email first before adding the student role."
+                        "An account with this email already exists. Please log in instead."
                 );
             }
 
-            if (existing.getPasswordHash() == null) {
-                throw new ResponseStatusException(
-                        HttpStatus.CONFLICT,
-                        "This email is linked to a GitHub account without a password. Please reset your password or log in with GitHub first."
-                );
-            }
-
-            if (!passwordEncoder.matches(request.password(), existing.getPasswordHash())) {
-                throw new ResponseStatusException(
-                        HttpStatus.UNAUTHORIZED,
-                        "Incorrect password for the existing account with this email. Enter your existing account password to add the "
-                                + (role == Role.MENTOR ? "mentor" : "student") + " role."
-                );
-            }
-
-            existing.addRole(role);
-            existing.setUpdatedAt(Instant.now());
-            User savedExisting = userRepository.saveAndFlush(existing);
-            cachedUserLookupService.evictUser(savedExisting.getEmail());
-
+            otpService.sendOtp(existing.getEmail(), OtpPurpose.EMAIL_VERIFICATION);
             return toRegisterResponse(
-                    savedExisting,
+                    existing,
                     role,
-                    false,
-                    role == Role.MENTOR
-                            ? "Mentor role added to your existing account. You can now log in as a mentor."
-                            : "Student role added to your existing account. You can now log in."
+                    true,
+                    "Registration pending verification. A verification code has been sent to your email."
             );
         }
 
@@ -185,6 +161,10 @@ public class AuthService {
             cachedUserLookupService.evictUser(email);
         }
 
+        if (user.hasRole(Role.MENTOR) && mentorService != null) {
+            mentorService.ensureProfileExists(user);
+        }
+
         return createAuthResponse(user, userAgent, ipAddress);
     }
 
@@ -226,8 +206,35 @@ public class AuthService {
         cachedUserLookupService.evictUser(email);
     }
 
+    @Transactional
+    public void changePassword(String authenticatedEmail, ChangePasswordRequest request) {
+        String email = normalizeEmail(authenticatedEmail);
+        User user = userRepository.findByEmail(email)
+                .filter(u -> u.getStatus() == UserStatus.ACTIVE)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.UNAUTHORIZED,
+                        "User account not found"
+                ));
+
+        if (user.getPasswordHash() != null) {
+            if (request.currentPassword() == null || request.currentPassword().isBlank()
+                    || !passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+                throw new ResponseStatusException(
+                        HttpStatus.UNAUTHORIZED,
+                        "Current password is incorrect"
+                );
+            }
+        }
+
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        user.setUpdatedAt(Instant.now());
+        userRepository.saveAndFlush(user);
+        userSessionService.revokeAllSessions(user.getId());
+        cachedUserLookupService.evictUser(email);
+    }
+
     public AuthResponse login(LoginRequest request, String userAgent, String ipAddress) {
-        return loginWithExpectedRole(request, userAgent, ipAddress, Role.USER);
+        return loginWithExpectedRole(request, userAgent, ipAddress, null);
     }
 
     public AuthResponse loginMentor(LoginRequest request, String userAgent, String ipAddress) {
@@ -255,7 +262,7 @@ public class AuthService {
             );
         }
 
-        if (!user.hasRole(expectedRole)) {
+        if (expectedRole != null && !user.hasRole(expectedRole)) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
                     expectedRole == Role.MENTOR
@@ -285,11 +292,12 @@ public class AuthService {
             );
         }
 
-        return createAuthResponse(user, expectedRole, userAgent, ipAddress);
+        Role activeRole = expectedRole != null ? expectedRole : user.resolvePrimaryRole();
+        return createAuthResponse(user, activeRole, userAgent, ipAddress);
     }
 
     private AuthResponse createAuthResponse(User user, String userAgent, String ipAddress) {
-        return createAuthResponse(user, user.getRole(), userAgent, ipAddress);
+        return createAuthResponse(user, user.resolvePrimaryRole(), userAgent, ipAddress);
     }
 
     private AuthResponse createAuthResponse(User user, Role activeRole, String userAgent, String ipAddress) {

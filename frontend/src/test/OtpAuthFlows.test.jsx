@@ -59,6 +59,50 @@ describe("OTP Registration, Verification, Login, and Password Reset Flows", () =
     expect(isAuthenticated()).toBe(false);
   });
 
+  it("redirects existing verified mentor adding USER role via /signup directly to /login without OTP", async () => {
+    global.fetch = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        id: "m-1",
+        email: "mentor@example.com",
+        fullName: "Mentor User",
+        role: "USER",
+        emailVerified: true,
+        verificationRequired: false,
+        message: "Student role added to your existing account. You can now log in.",
+      }),
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/signup"]}>
+        <Routes>
+          <Route path="/signup" element={<Signup />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/verify-email" element={<div>Verify Email Page</div>} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    fireEvent.change(screen.getByPlaceholderText("Full name"), {
+      target: { value: "Mentor User" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("Enter email"), {
+      target: { value: "mentor@example.com" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("Enter password (min 8 characters)"), {
+      target: { value: "Password123!" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign Up" }));
+
+    expect(await screen.findByRole("heading", { name: "Login" })).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Email")).toHaveValue("mentor@example.com");
+    expect(
+      screen.getByText("Student role added to your existing account. You can now log in.")
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Verify Email Page")).not.toBeInTheDocument();
+  });
+
   it("verifies student OTP, updates auth state, and redirects to /dashboard", async () => {
     const user = {
       id: "u-1",
@@ -86,14 +130,14 @@ describe("OTP Registration, Verification, Login, and Password Reset Flows", () =
       </MemoryRouter>
     );
 
-    fireEvent.change(screen.getByPlaceholderText("6-digit code"), {
-      target: { value: "123456" },
+    fireEvent.paste(screen.getByLabelText("OTP digit 1 of 6"), {
+      clipboardData: { getData: () => "123456" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Verify" }));
 
     expect(await screen.findByText("Student Dashboard")).toBeInTheDocument();
     expect(isAuthenticated()).toBe(true);
-    expect(getCurrentUser()).toEqual(user);
+    expect(getCurrentUser()).toEqual({ ...user, roles: ["USER"] });
   });
 
   it("verifies mentor OTP, updates auth state, and redirects to /mentor/dashboard", async () => {
@@ -123,14 +167,14 @@ describe("OTP Registration, Verification, Login, and Password Reset Flows", () =
       </MemoryRouter>
     );
 
-    fireEvent.change(screen.getByPlaceholderText("6-digit code"), {
-      target: { value: "654321" },
+    fireEvent.paste(screen.getByLabelText("OTP digit 1 of 6"), {
+      clipboardData: { getData: () => "654321" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Verify" }));
 
     expect(await screen.findByText("Mentor Dashboard")).toBeInTheDocument();
-    expect(getCurrentUser()).toEqual(mentor);
-    expect(JSON.parse(localStorage.getItem("mentor_user"))).toEqual(mentor);
+    expect(getCurrentUser()).toEqual({ ...mentor, roles: ["MENTOR"] });
+    expect(localStorage.getItem("mentor_user")).toBeNull();
   });
 
   it("displays invalid or expired OTP error without authenticating", async () => {
@@ -153,8 +197,8 @@ describe("OTP Registration, Verification, Login, and Password Reset Flows", () =
       </MemoryRouter>
     );
 
-    fireEvent.change(screen.getByPlaceholderText("6-digit code"), {
-      target: { value: "000000" },
+    fireEvent.paste(screen.getByLabelText("OTP digit 1 of 6"), {
+      clipboardData: { getData: () => "000000" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Verify" }));
 
@@ -162,6 +206,47 @@ describe("OTP Registration, Verification, Login, and Password Reset Flows", () =
       await screen.findByText("Verification code has expired. Please request a new one.")
     ).toBeInTheDocument();
     expect(isAuthenticated()).toBe(false);
+  });
+
+  it("supports digit-by-digit OTP entry, backspace, arrow navigation, and incomplete code validation", async () => {
+    render(
+      <MemoryRouter
+        initialEntries={[
+          { pathname: "/verify-email", state: { email: "student@example.com" } },
+        ]}
+      >
+        <Routes>
+          <Route path="/verify-email" element={<VerifyEmail />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const d1 = screen.getByLabelText("OTP digit 1 of 6");
+    const d2 = screen.getByLabelText("OTP digit 2 of 6");
+    const d3 = screen.getByLabelText("OTP digit 3 of 6");
+
+    fireEvent.change(d1, { target: { value: "4" } });
+    expect(document.activeElement).toBe(d2);
+
+    fireEvent.change(d2, { target: { value: "7" } });
+    expect(document.activeElement).toBe(d3);
+
+    // Backspace on empty d3 clears d2 and moves focus back to d2
+    fireEvent.keyDown(d3, { key: "Backspace" });
+    expect(d2.value).toBe("");
+    expect(document.activeElement).toBe(d2);
+
+    // ArrowLeft moves focus to d1
+    fireEvent.keyDown(d2, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(d1);
+
+    // Submitting incomplete OTP shows inline validation without calling fetch
+    global.fetch = vi.fn();
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Please enter the complete 6-digit verification code."
+    );
+    expect(global.fetch).not.toHaveBeenCalled();
   });
 
   it("enforces 60-second resend cooldown and calls /auth/resend-verification", async () => {

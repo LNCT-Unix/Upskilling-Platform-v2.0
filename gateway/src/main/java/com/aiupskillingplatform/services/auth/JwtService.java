@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import javax.crypto.SecretKey;
 import java.time.Instant;
 import java.util.Date;
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -51,12 +52,21 @@ public class JwtService {
                 .subject(user.getEmail())
                 .claim(CLAIM_SESSION_ID, sessionId.toString())
                 .claim(CLAIM_USER_ID, user.getId().toString())
-                .claim(CLAIM_ROLE, user.getRole().name())
+                .claim(CLAIM_ROLE, user.resolvePrimaryRole().name())
                 .claim(CLAIM_ROLES, user.getEffectiveRoles().stream().map(Role::name).toList())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plusMillis(expirationMs)))
                 .signWith(secretKey)
                 .compact();
+    }
+
+    public List<String> extractRoles(String token) {
+        Object rawRoles = extractClaims(token).get(CLAIM_ROLES);
+        if (rawRoles instanceof List<?> list) {
+            return list.stream().map(String::valueOf).toList();
+        }
+        String singleRole = extractClaims(token).get(CLAIM_ROLE, String.class);
+        return singleRole != null && !singleRole.isBlank() ? List.of(singleRole) : List.of();
     }
 
     public String extractUsername(String token) {

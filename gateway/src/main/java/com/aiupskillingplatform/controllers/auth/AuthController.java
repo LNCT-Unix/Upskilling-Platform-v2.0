@@ -1,6 +1,7 @@
 package com.aiupskillingplatform.controllers.auth;
 
 import com.aiupskillingplatform.dto.auth.AuthResponse;
+import com.aiupskillingplatform.dto.auth.ChangePasswordRequest;
 import com.aiupskillingplatform.dto.auth.ForgotPasswordRequest;
 import com.aiupskillingplatform.dto.auth.LoginRequest;
 import com.aiupskillingplatform.dto.auth.RegisterRequest;
@@ -92,7 +93,7 @@ public class AuthController {
                 user.getEmail(),
                 user.getFullName(),
                 user.getUsername(),
-                user.getRole(),
+                user.resolvePrimaryRole(),
                 user.getEffectiveRoles()
         );
     }
@@ -167,6 +168,21 @@ public class AuthController {
                 .header(HttpHeaders.SET_COOKIE, buildRefreshCookie("", 0).toString())
                 .body(Map.of(
                         "message", "Password has been reset successfully."
+                ));
+    }
+
+    @PostMapping("/password/change")
+    public ResponseEntity<Map<String, String>> changePassword(
+            @Valid @RequestBody ChangePasswordRequest request,
+            Authentication authentication
+    ) {
+        User user = requireAuthenticatedUser(authentication);
+        authService.changePassword(user.getEmail(), request);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, buildAccessCookie("", 0).toString())
+                .header(HttpHeaders.SET_COOKIE, buildRefreshCookie("", 0).toString())
+                .body(Map.of(
+                        "message", "Password updated successfully. Please log in again."
                 ));
     }
 

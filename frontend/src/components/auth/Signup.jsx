@@ -39,7 +39,25 @@ function Signup() {
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.message || "Registration failed. Please check your details.");
+        const message =
+          res.status === 503
+            ? "We could not send the verification email right now. Please try again in a moment."
+            : res.status >= 500
+              ? "Server error during registration. Please try again later."
+              : data.message || "Registration failed. Please check your details.";
+        setError(message);
+        return;
+      }
+
+      if (data.verificationRequired === false || data.emailVerified === true) {
+        navigate("/login", {
+          state: {
+            email: data.email || trimmedEmail,
+            message:
+              data.message ||
+              "Student role added to your existing account. You can now log in.",
+          },
+        });
         return;
       }
 
@@ -52,7 +70,7 @@ function Signup() {
         },
       });
     } catch {
-      setError("Something went wrong. Please check your network and try again.");
+      setError("Unable to reach the server. Please check your network connection and try again.");
     } finally {
       setLoading(false);
     }
@@ -67,35 +85,50 @@ function Signup() {
 
           <input
             type="text"
+            autoComplete="name"
             placeholder="Full name"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            disabled={loading}
+            onChange={(e) => {
+              setName(e.target.value);
+              if (error) setError("");
+            }}
             required
-            className="w-full px-3 py-3 mb-4 border border-gray-200 rounded-md text-sm outline-none focus:border-purple-500 transition-colors"
+            className="w-full px-3 py-3 mb-4 border border-gray-200 rounded-md text-sm outline-none focus:border-purple-500 transition-colors disabled:bg-gray-50"
           />
 
           <input
             type="email"
+            autoComplete="email"
             placeholder="Enter email"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            disabled={loading}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              if (error) setError("");
+            }}
             required
-            className="w-full px-3 py-3 mb-4 border border-gray-200 rounded-md text-sm outline-none focus:border-purple-500 transition-colors"
+            className="w-full px-3 py-3 mb-4 border border-gray-200 rounded-md text-sm outline-none focus:border-purple-500 transition-colors disabled:bg-gray-50"
           />
 
           <input
             type="password"
+            autoComplete="new-password"
             placeholder="Enter password (min 8 characters)"
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            disabled={loading}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              if (error) setError("");
+            }}
             required
             minLength={8}
             maxLength={72}
-            className="w-full px-3 py-3 mb-4 border border-gray-200 rounded-md text-sm outline-none focus:border-purple-500 transition-colors"
+            className="w-full px-3 py-3 mb-4 border border-gray-200 rounded-md text-sm outline-none focus:border-purple-500 transition-colors disabled:bg-gray-50"
           />
 
           {error && (
-            <p className="text-sm text-red-500 mb-4">{error}</p>
+            <p role="alert" className="text-sm text-red-500 mb-4">{error}</p>
           )}
 
           <button

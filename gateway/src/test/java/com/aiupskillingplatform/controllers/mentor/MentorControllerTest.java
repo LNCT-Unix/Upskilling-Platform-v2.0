@@ -50,6 +50,39 @@ class MentorControllerTest {
     }
 
     @Test
+    @DisplayName("POST /api/mentor/onboard returns 201 when activated and 200 when already active")
+    void onboard_StatusCodes() throws Exception {
+        UUID profileId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        Instant now = Instant.now();
+        MentorProfileResponse profile = new MentorProfileResponse(profileId, userId, "MNT-ABCD2345", true, now, now);
+        MentorOnboardResponse createdResp = new MentorOnboardResponse(
+                userId, "student@example.com", java.util.Set.of(com.aiupskillingplatform.enums.Role.USER, com.aiupskillingplatform.enums.Role.MENTOR),
+                true, true, profile, "Mentor capability activated for your account."
+        );
+        MentorOnboardResponse existingResp = new MentorOnboardResponse(
+                userId, "student@example.com", java.util.Set.of(com.aiupskillingplatform.enums.Role.USER, com.aiupskillingplatform.enums.Role.MENTOR),
+                false, false, profile, "Mentor capability is already active for your account."
+        );
+        Authentication auth = auth("student@example.com", "ROLE_USER");
+
+        when(mentorService.onboardMentor(any(Authentication.class)))
+                .thenReturn(createdResp)
+                .thenReturn(existingResp);
+
+        mockMvc.perform(post("/api/mentor/onboard").principal(auth))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.roleAdded").value(true))
+                .andExpect(jsonPath("$.profileCreated").value(true))
+                .andExpect(jsonPath("$.profile.mentorKey").value("MNT-ABCD2345"));
+
+        mockMvc.perform(post("/api/mentor/onboard").principal(auth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.roleAdded").value(false))
+                .andExpect(jsonPath("$.profileCreated").value(false));
+    }
+
+    @Test
     @DisplayName("POST /api/mentor/profile returns 201 when newly created and 200 when existing")
     void createOrGetProfile_StatusCodes() throws Exception {
         UUID profileId = UUID.randomUUID();

@@ -2,6 +2,7 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Route, Routes, Navigate } from 'react-router-dom';
 import AppLayout from './components/layout/AppLayout';
+import RequireRole from './components/auth/RequireRole';
 import PrivacyPolicy from "./pages/legal/PrivacyPolicy";
 import TermsOfService from "./pages/legal/TermsOfService";
 import CookiePolicy from "./pages/legal/CookiePolicy";
@@ -16,6 +17,7 @@ const MentorSignup = lazy(() => import('./components/mentor/signup'));
 const VerifyEmail = lazy(() => import('./components/auth/VerifyEmail'));
 const ForgotPassword = lazy(() => import('./components/auth/ForgotPassword'));
 const MentorDashboard = lazy(() => import('./components/mentor/MentorDashboard'));
+const MentorProfile = lazy(() => import('./components/mentor/MentorProfile'));
 const OAuthCallback = lazy(() => import('./components/auth/OAuthCallback'));
 const Dashboard = lazy(() => import('./components/dashboard/Dashboard'));
 const Assessment = lazy(() => import('./components/assessment/Assessment'));
@@ -60,32 +62,44 @@ function App() {
           <Route path="/oauth2/callback" element={<OAuthCallback />} />
 
           {/* Full-screen coding workspace */}
-          <Route
-            path="/coding-workspace/:skillId"
-            element={<CodingWorkspace />}
-          />
+          <Route element={<RequireRole allowedRoles={["USER"]} />}>
+            <Route
+              path="/coding-workspace/:skillId"
+              element={<CodingWorkspace />}
+            />
 
-          {/* GitHub code verification test */}
-          <Route
-            path="/coding-verify/:skillSlug"
-            element={<CodeVerification />}
-          />
+            {/* GitHub code verification test */}
+            <Route
+              path="/coding-verify/:skillSlug"
+              element={<CodeVerification />}
+            />
+          </Route>
 
           {/* Application pages sharing persistent Navbar */}
           <Route element={<AppLayout />}>
-            <Route path="/dashboard" element={<Dashboard />} />
-            <Route path="/mentor/dashboard" element={<MentorDashboard />} />
-            <Route path="/assessment" element={<Assessment />} />
-            <Route path="/skills" element={<SkillGraph />} />
-            <Route path="/profile" element={<Profile />} />
+            <Route element={<RequireRole allowedRoles={["USER"]} />}>
+              <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/assessment" element={<Assessment />} />
+              <Route path="/skills" element={<SkillGraph />} />
+              <Route path="/roadmap" element={<Roadmap />} />
+              <Route path="/major-project" element={<MajorProject />} />
+              <Route path="/github-assessment" element={<GitHubAssessment />} />
+              <Route path="/github-assessment/:skillSlug" element={<GitHubAssessment />} />
+              <Route path="/MilestoneAssessment" element={<MilestoneAssessment />} />
+              <Route path="/milestone-assessment/:skillId" element={<MilestoneAssessment />} />
+            </Route>
+
+            <Route element={<RequireRole allowedRoles={["MENTOR"]} loginPath="/mentor/login" />}>
+              <Route path="/mentor/dashboard" element={<MentorDashboard />} />
+              <Route path="/mentor/profile" element={<MentorProfile />} />
+            </Route>
+
+            <Route element={<RequireRole />}>
+              <Route path="/profile" element={<Profile />} />
+            </Route>
+
             {/* Temporary local preview route for GitHub Repository UI without login or GitHub auth */}
             <Route path="/github/repo-preview" element={<Profile repoPreview />} />
-            <Route path="/roadmap" element={<Roadmap />} />
-            <Route path="/major-project" element={<MajorProject />} />
-            <Route path="/github-assessment" element={<GitHubAssessment />} />
-            <Route path="/github-assessment/:skillSlug" element={<GitHubAssessment />} />
-            <Route path="/MilestoneAssessment" element={<MilestoneAssessment />} />
-            <Route path="/milestone-assessment/:skillId" element={<MilestoneAssessment />} />
             <Route path="/privacy-policy" element={<PrivacyPolicy />} />
             <Route path="/terms-of-service" element={<TermsOfService />} />
             <Route path="/cookie-policy" element={<CookiePolicy />} />
