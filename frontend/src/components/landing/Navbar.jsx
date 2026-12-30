@@ -43,13 +43,6 @@ export default function Navbar({ activeSection, setActiveSection }) {
 
         <div className="flex items-center gap-4 sm:gap-6">
           <button
-            onClick={() => navigate("/mentor/signup")}
-            className={CTA_BUTTON_CLASS}
-          >
-            <span>Mentor Sign Up</span>
-          </button>
-
-          <button
             onClick={() => navigate("/signup")}
             className={CTA_BUTTON_CLASS}
           >

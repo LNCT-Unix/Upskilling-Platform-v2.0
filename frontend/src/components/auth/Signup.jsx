@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { API_BASE_URL } from "../../api/config";
+import AuthLayout from "./AuthLayout";
 
 function Signup() {
   const navigate = useNavigate();
@@ -77,7 +78,7 @@ function Signup() {
   }
 
   return (
-    <div className="min-h-screen bg-black text-white flex items-center justify-center px-4">
+    <AuthLayout>
       <div className="w-full max-w-sm bg-white text-black p-8 rounded-xl border border-gray-200">
         <form onSubmit={handleSignup}>
           <h1 className="text-2xl font-semibold tracking-tight">Create Account</h1>
@@ -145,9 +146,21 @@ function Signup() {
               Login
             </Link>
           </p>
+
+          <div className="mt-6 pt-5 border-t border-gray-200">
+            <p className="text-xs text-gray-500 text-center mb-3">
+              Want to guide learners?
+            </p>
+            <Link
+              to="/mentor/signup"
+              className="block w-full text-center border border-purple-600 text-purple-600 hover:bg-purple-50 py-3 rounded-md text-sm font-semibold transition-colors"
+            >
+              Sign Up as a Mentor
+            </Link>
+          </div>
         </form>
       </div>
-    </div>
+    </AuthLayout>
   );
 }
 

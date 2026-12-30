@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { API_BASE_URL } from "../../api/config";
 import { setAuthSession } from "../../api/auth";
+import AuthLayout from "../auth/AuthLayout";
 
 const INPUT_CLASS =
   "w-full px-3 py-3 mb-4 border border-gray-200 rounded-md text-sm outline-none focus:border-purple-500 transition-colors";
@@ -73,7 +74,7 @@ export default function MentorLogin() {
   }
 
   return (
-    <div className="min-h-screen bg-black text-white flex items-center justify-center px-4">
+    <AuthLayout>
       <div className="w-full max-w-sm bg-white text-black p-8 rounded-xl border border-gray-200">
         {success ? (
           <div className="text-center">
@@ -178,6 +179,6 @@ export default function MentorLogin() {
           </form>
         )}
       </div>
-    </div>
+    </AuthLayout>
   );
 }

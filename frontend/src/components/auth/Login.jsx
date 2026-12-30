@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useLocation, useNavigate, Link } from "react-router-dom";
 import { API_BASE_URL, getBackendOrigin } from "../../api/config";
 import { hasRole, setAuthSession } from "../../api/auth";
+import AuthLayout from "./AuthLayout";
 
 function Login() {
   const navigate = useNavigate();
@@ -98,8 +99,7 @@ function Login() {
   }
 
   return (
-    <div className="min-h-screen bg-black text-white flex items-center justify-center px-4">
-
+    <AuthLayout>
       <div className="w-full max-w-sm bg-white text-black p-8 rounded-xl border border-gray-200">
 
         {success ? (
@@ -248,7 +248,7 @@ function Login() {
           </div>
         )}
       </div>
-    </div>
+    </AuthLayout>
   );
 }
 
