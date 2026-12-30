@@ -151,7 +151,7 @@ public class GitHubRepositoryService {
             return trackRepository.findByIdAndActiveTrue(trackId)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Track not found: " + trimmed));
         } catch (IllegalArgumentException ignored) {
-            return trackRepository.findBySlugAndActiveTrue(trimmed)
+            return trackRepository.findBySlugAndActiveTrue(trimmed.toLowerCase(Locale.ROOT))
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Track not found: " + trimmed));
         }
     }

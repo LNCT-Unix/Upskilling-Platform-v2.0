@@ -14,6 +14,7 @@ import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
 import java.util.List;
 import java.util.Locale;
@@ -76,14 +77,22 @@ public class GitHubOAuth2UserService extends DefaultOAuth2UserService {
     }
 
     private String fetchVerifiedEmail(OAuth2UserRequest userRequest) {
-
-        List<Map<String, Object>> emails = restClient.get()
-                .uri("https://api.github.com/user/emails")
-                .headers(headers -> headers.setBearerAuth(
-                        userRequest.getAccessToken().getTokenValue()
-                ))
-                .retrieve()
-                .body(new ParameterizedTypeReference<>() {});
+        List<Map<String, Object>> emails;
+        try {
+            emails = restClient.get()
+                    .uri("https://api.github.com/user/emails")
+                    .headers(headers -> headers.setBearerAuth(
+                            userRequest.getAccessToken().getTokenValue()
+                    ))
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<>() {});
+        } catch (RestClientException ex) {
+            throw new OAuth2AuthenticationException(
+                    new OAuth2Error("github_email_fetch_failed"),
+                    "Unable to fetch verified email from GitHub.",
+                    ex
+            );
+        }
 
         if (emails != null) {
             for (Map<String, Object> emailData : emails) {
@@ -128,8 +137,12 @@ public class GitHubOAuth2UserService extends DefaultOAuth2UserService {
                         : githubUsername
         );
 
-        if (!userRepository.existsByUsername(githubUsername)) {
-            user.setUsername(githubUsername);
+        String candidateUsername = githubUsername;
+        if (userRepository.existsByUsername(candidateUsername)) {
+            candidateUsername = githubUsername + "-" + githubId;
+        }
+        if (!userRepository.existsByUsername(candidateUsername)) {
+            user.setUsername(candidateUsername);
         }
 
         user.setProfilePictureUrl((String) attributes.get("avatar_url"));

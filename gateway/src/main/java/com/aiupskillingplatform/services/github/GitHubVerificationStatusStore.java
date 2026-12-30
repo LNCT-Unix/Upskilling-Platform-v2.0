@@ -104,8 +104,16 @@ public class GitHubVerificationStatusStore {
     public GitHubVerificationStatusResponse markSubmissionQueued(String sessionId, String userId) {
         evictIfNeeded();
         TrackedSession existing = sessions.get(sessionId);
-        if (existing != null && existing.userId() != null && !existing.userId().equals(userId)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied to verification session");
+        if (existing != null) {
+            if (existing.userId() != null && !existing.userId().equals(userId)) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied to verification session");
+            }
+            if (isTerminalStatus(existing.response().status())) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Session is not awaiting answers (current status: " + existing.response().status() + ")"
+                );
+            }
         }
 
         GitHubVerificationStatusResponse prev = existing != null ? existing.response() : null;
@@ -175,8 +183,19 @@ public class GitHubVerificationStatusStore {
         evictIfNeeded();
 
         TrackedSession existing = findExisting(event.requestId(), p.sessionId());
+        if (existing != null) {
+            if (existing.userId() != null && p.userId() != null && !existing.userId().equals(p.userId())) {
+                return;
+            }
+            if (existing.response() != null
+                    && isTerminalStatus(existing.response().status())
+                    && "FAILED".equalsIgnoreCase(p.status())) {
+                return;
+            }
+        }
+
         GitHubVerificationStatusResponse prev = existing != null ? existing.response() : null;
-        String ownerUserId = firstNonBlank(p.userId(), existing != null ? existing.userId() : null);
+        String ownerUserId = firstNonBlank(existing != null ? existing.userId() : null, p.userId());
         String skillSlug = firstNonBlank(resolvedSkillSlug, existing != null ? existing.skillSlug() : null);
         String requestId = firstNonBlank(event.requestId(), prev != null ? prev.requestId() : null);
         boolean success = !"FAILED".equalsIgnoreCase(p.status());
@@ -279,11 +298,20 @@ public class GitHubVerificationStatusStore {
     }
 
     private void evictIfNeeded() {
-        if (sessions.size() >= MAX_ENTRIES) {
-            sessions.clear();
-        }
-        if (requests.size() >= MAX_ENTRIES) {
-            requests.clear();
+        evictOldestIfFull(sessions);
+        evictOldestIfFull(requests);
+    }
+
+    private void evictOldestIfFull(Map<String, TrackedSession> map) {
+        while (map.size() >= MAX_ENTRIES) {
+            String oldestKey = map.entrySet().stream()
+                    .min(Comparator.comparing(e -> e.getValue().response().updatedAt()))
+                    .map(Map.Entry::getKey)
+                    .orElse(null);
+            if (oldestKey == null) {
+                break;
+            }
+            map.remove(oldestKey);
         }
     }
 
