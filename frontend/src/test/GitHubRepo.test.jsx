@@ -46,6 +46,9 @@ describe("Profile GitHub repository and OAuth integration", () => {
     auth.setAuthSession(null, { id: "user-1", email: "user@example.com", fullName: "Test User", role: "USER" });
 
     global.fetch = mockCsrfFetch((url, init) => {
+      if (String(url).startsWith("https://api.github.com/users/")) {
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({ login: "octocat" }) });
+      }
       if (String(url).includes("/github/repository?track=")) {
         return Promise.resolve({ ok: false, status: 404, json: async () => null });
       }
@@ -70,7 +73,7 @@ describe("Profile GitHub repository and OAuth integration", () => {
     fireEvent.change(screen.getByLabelText(/GitHub Username or Profile URL/i), { target: { value: "octocat" } });
     fireEvent.click(screen.getByRole("button", { name: "Connect Account" }));
 
-    expect(screen.getByText("Connected")).toBeInTheDocument();
+    expect(await screen.findByText("Connected")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Connect with GitHub Auth/i })).not.toBeInTheDocument();
 
     const repoTrigger = screen.getByRole("button", { name: "Repository" });
@@ -101,9 +104,28 @@ describe("Profile GitHub repository and OAuth integration", () => {
     expect(screen.getByText("octocat/backend-project")).toBeInTheDocument();
   });
 
-  it("opens Create Repository modal and reports API error without faking success", async () => {
+  it("guides Create Repository through github.com/new and connects the created repo via API", async () => {
     auth.setAuthSession(null, { id: "user-1", email: "user@example.com", fullName: "Test User", githubUsername: "octocat" });
-    global.fetch = mockCsrfFetch(() => Promise.resolve({ ok: false, status: 404, json: async () => null }));
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+    global.fetch = mockCsrfFetch((url, init) => {
+      if (String(url).includes("/github/repository?track=")) {
+        return Promise.resolve({ ok: false, status: 404, json: async () => null });
+      }
+      if (String(url).endsWith("/github/repository") && init?.method === "POST") {
+        return Promise.resolve({
+          ok: true,
+          status: 201,
+          json: async () => ({
+            id: "repo-2",
+            trackSlug: "backend-development",
+            repoUrl: "https://github.com/octocat/my-backend-repo",
+            owner: "octocat",
+            repoName: "my-backend-repo",
+          }),
+        });
+      }
+      return Promise.resolve({ ok: false, status: 404, json: async () => null });
+    });
 
     renderProfile();
     fireEvent.click(screen.getByRole("button", { name: /GitHub/i }));
@@ -112,10 +134,19 @@ describe("Profile GitHub repository and OAuth integration", () => {
 
     expect(screen.getByRole("dialog", { name: "Create GitHub Repository" })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Repository Name"), { target: { value: "my-backend-repo" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create Repository" }));
+    fireEvent.change(screen.getByLabelText(/Description/i), { target: { value: "Backend track repo" } });
+    fireEvent.click(screen.getByRole("button", { name: /Create on GitHub/i }));
 
-    expect(await screen.findByText(/GitHub repository creation API endpoint is not configured yet/i)).toBeInTheDocument();
-    expect(screen.getByRole("dialog", { name: "Create GitHub Repository" })).toBeInTheDocument();
+    expect(openSpy).toHaveBeenCalledWith(
+      "https://github.com/new?name=my-backend-repo&description=Backend+track+repo&visibility=public",
+      "_blank",
+      "noopener,noreferrer"
+    );
+    expect(screen.getByLabelText("Created Repository URL")).toHaveValue("https://github.com/octocat/my-backend-repo");
+
+    fireEvent.click(screen.getByRole("button", { name: "Connect Repository" }));
+    expect(await screen.findByText("Connected octocat/my-backend-repo for the Backend learning track.")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Create GitHub Repository" })).not.toBeInTheDocument();
   });
 
   it("handles OAuth exchange failure and success on Profile", async () => {

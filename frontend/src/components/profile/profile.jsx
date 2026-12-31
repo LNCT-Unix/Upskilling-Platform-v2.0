@@ -9,9 +9,8 @@ import { apiFetch, getCurrentUser, hasRole, isAuthenticated, setAuthSession } fr
 
 const GITHUB_STORAGE_KEY = "github_connection";
 const USERNAME_RE = /^[a-zA-Z0-9](?:[a-zA-Z0-9]|-(?=[a-zA-Z0-9])){0,38}$/;
+const REPO_NAME_RE = /^[A-Za-z0-9._-]{1,100}$/;
 const TRACKS = [{ label: "Backend", slug: "backend-development" }];
-// TODO: Set finalized backend endpoint for creating a brand-new repository on GitHub
-const GITHUB_REPO_CREATE_ENDPOINT = null;
 
 const TRIGGER_CLS =
   "flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-left text-sm font-medium text-slate-800 shadow-xs hover:border-violet-400 focus:border-violet-500 focus:outline-none transition-colors cursor-pointer";
@@ -31,6 +30,45 @@ function loadSavedConnection(user) {
     return { username: user.githubUsername || user.username, method: "OAuth", connectedAt: null };
   }
   return null;
+}
+
+function parseGitHubUsername(rawInput) {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return { error: "Please enter your GitHub username." };
+
+  let candidate = trimmed.replace(/^@/, "");
+  if (/^(?:https?:\/\/)?(?:www\.)?github\.com\//i.test(candidate)) {
+    const withProtocol = /^https?:\/\//i.test(candidate) ? candidate : `https://${candidate}`;
+    try {
+      const url = new URL(withProtocol);
+      const host = url.hostname.toLowerCase();
+      if ((host !== "github.com" && host !== "www.github.com") || url.port || url.username || url.search || url.hash) {
+        return { error: "Please enter a valid GitHub username." };
+      }
+      const parts = url.pathname.replace(/^\/+|\/+$/g, "").split("/");
+      if (parts.length !== 1 || !parts[0]) {
+        return { error: "Please enter a GitHub profile URL (e.g. https://github.com/username)." };
+      }
+      candidate = parts[0];
+    } catch {
+      return { error: "Please enter a valid GitHub username." };
+    }
+  } else {
+    candidate = candidate.replace(/\/+$/, "");
+  }
+
+  if (!USERNAME_RE.test(candidate)) {
+    return { error: "Please enter a valid GitHub username." };
+  }
+  return { username: candidate };
+}
+
+function buildGitHubNewRepoUrl({ name, description, isPrivate }) {
+  const params = new URLSearchParams();
+  params.set("name", name.trim());
+  if (description?.trim()) params.set("description", description.trim());
+  params.set("visibility", isPrivate ? "private" : "public");
+  return `https://github.com/new?${params.toString()}`;
 }
 
 function validateRepoUrl(rawUrl) {
@@ -63,20 +101,18 @@ function mapRepoDto(dto) {
   return { id: dto.id ?? dto.repoUrl ?? fullName, name, fullName, htmlUrl: dto.repoUrl || dto.html_url || dto.htmlUrl || null };
 }
 
-async function apiJson(url, options, fallbackError) {
-  const res = await apiFetch(url, options);
-  const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(data?.message || `${fallbackError} (${res.status}).`);
-  return data;
-}
-
 async function saveTrackRepo(trackSlug, repoUrl) {
   if (!isAuthenticated()) throw new Error("Please log in to connect a repository.");
   const url = `${API_BASE_URL.replace(/\/+$/, "")}/github/repository`;
   const opts = { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ track: trackSlug, repoUrl }) };
 
   const res = await apiFetch(url, { ...opts, method: "POST" });
-  if (res.status === 409) return apiJson(url, { ...opts, method: "PUT" }, "Failed to connect repository");
+  if (res.status === 409) {
+    const putRes = await apiFetch(url, { ...opts, method: "PUT" });
+    const putData = await putRes.json().catch(() => null);
+    if (!putRes.ok) throw new Error(putData?.message || `Failed to connect repository (${putRes.status}).`);
+    return putData;
+  }
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error(data?.message || `Failed to connect repository (${res.status}).`);
   return data;
@@ -170,6 +206,7 @@ export default function Profile({ repoPreview = false }) {
   const [showGitHub, setShowGitHub] = useState(() => Boolean(location.state?.openGitHub || location.state?.githubAuthError));
   const [connection, setConnection] = useState(() => loadSavedConnection(user));
   const [usernameInput, setUsernameInput] = useState("");
+  const [connectingUsername, setConnectingUsername] = useState(false);
   const [authError, setAuthError] = useState(() => location.state?.githubAuthError || "");
 
   const [openMenu, setOpenMenu] = useState(null);
@@ -180,6 +217,8 @@ export default function Profile({ repoPreview = false }) {
   const [selectedTrack, setSelectedTrack] = useState(null);
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState({ name: "", description: "", isPrivate: false });
+  const [createStep, setCreateStep] = useState("details");
+  const [pendingRepoUrl, setPendingRepoUrl] = useState("");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -217,17 +256,39 @@ export default function Profile({ repoPreview = false }) {
     window.location.href = `${getBackendOrigin()}/oauth2/authorization/github`;
   }
 
-  function handleConnectUsername(e) {
+  async function handleConnectUsername(e) {
     e.preventDefault();
+    if (connectingUsername) return;
     setAuthError("");
-    const trimmed = usernameInput.trim().replace(/^https?:\/\/github\.com\//i, "").replace(/^@/, "").replace(/\/+$/, "");
-    if (!trimmed) return setAuthError("Please enter your GitHub username.");
-    if (!USERNAME_RE.test(trimmed)) return setAuthError("Please enter a valid GitHub username.");
+    const parsed = parseGitHubUsername(usernameInput);
+    if (parsed.error) return setAuthError(parsed.error);
 
-    const next = { username: trimmed, method: "Username", connectedAt: new Date().toISOString() };
-    localStorage.setItem(GITHUB_STORAGE_KEY, JSON.stringify(next));
-    setConnection(next);
-    setUsernameInput("");
+    setConnectingUsername(true);
+    try {
+      const res = await fetch(`https://api.github.com/users/${encodeURIComponent(parsed.username)}`, {
+        headers: { Accept: "application/vnd.github+json" },
+      });
+      if (res.status === 404) {
+        return setAuthError(`GitHub user "${parsed.username}" was not found. Please check the username and try again.`);
+      }
+      if (res.status === 403 || res.status === 429) {
+        return setAuthError("GitHub API rate limit reached. Please try again in a moment.");
+      }
+      if (!res.ok) {
+        return setAuthError(`Could not verify GitHub username (${res.status}). Please try again.`);
+      }
+
+      const data = await res.json().catch(() => null);
+      const resolvedUsername = data?.login || parsed.username;
+      const next = { username: resolvedUsername, method: "Username", connectedAt: new Date().toISOString() };
+      localStorage.setItem(GITHUB_STORAGE_KEY, JSON.stringify(next));
+      setConnection(next);
+      setUsernameInput("");
+    } catch {
+      setAuthError("Unable to reach GitHub to verify this username. Please check your connection and try again.");
+    } finally {
+      setConnectingUsername(false);
+    }
   }
 
   function handleDisconnect() {
@@ -272,33 +333,70 @@ export default function Profile({ repoPreview = false }) {
     await saveRepoForTrack(check.url, selectedTrack || TRACKS[0], true);
   }
 
-  async function handleCreateSubmit(e) {
-    e.preventDefault();
+  function resetCreateModal() {
+    setCreateError("");
+    setCreateStep("details");
+    setPendingRepoUrl("");
+    setForm({ name: "", description: "", isPrivate: false });
+  }
+
+  function closeCreateModal() {
+    setShowModal(false);
+    resetCreateModal();
+  }
+
+  function handleOpenCreateOnGitHub() {
     setCreateError("");
     const name = form.name.trim();
     if (!name) return setCreateError("Please enter a repository name.");
-    if (!GITHUB_REPO_CREATE_ENDPOINT) return setCreateError("GitHub repository creation API endpoint is not configured yet.");
-    if (!isAuthenticated()) return setCreateError("Please sign in to create a GitHub repository.");
+    if (name === "." || name === ".." || !REPO_NAME_RE.test(name)) {
+      return setCreateError("Repository name can only contain letters, numbers, hyphens, underscores, and dots.");
+    }
+
+    const newRepoUrl = buildGitHubNewRepoUrl({ name, description: form.description, isPrivate: form.isPrivate });
+    const owner = connection?.username || "";
+    setPendingRepoUrl(owner ? `https://github.com/${owner}/${name}` : "");
+    setCreateStep("confirm");
+    window.open(newRepoUrl, "_blank", "noopener,noreferrer");
+  }
+
+  async function handleCreateSubmit(e) {
+    e.preventDefault();
+    if (createStep === "details") {
+      handleOpenCreateOnGitHub();
+      return;
+    }
+
+    setCreateError("");
+    const check = validateRepoUrl(pendingRepoUrl);
+    if (check.error) return setCreateError(check.error);
+
+    const track = selectedTrack || TRACKS[0];
+    if (repoPreview) {
+      const parts = new URL(check.url).pathname.replace(/^\/+|\/+$/g, "").split("/");
+      const [owner, repoName] = parts;
+      setSelectedRepo({ id: check.url, name: repoName, fullName: `${owner}/${repoName}`, htmlUrl: check.url });
+      setSelectedTrack(track);
+      setFeedback({ type: "success", text: `Preview: connected ${owner}/${repoName} for the ${track.label} learning track.` });
+      closeCreateModal();
+      return;
+    }
+
+    if (!isAuthenticated()) {
+      return setCreateError("Please sign in to connect the created repository.");
+    }
 
     setCreating(true);
     try {
-      const data = await apiJson(
-        GITHUB_REPO_CREATE_ENDPOINT,
-        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, description: form.description.trim(), private: form.isPrivate }) },
-        "Failed to create repository"
-      );
-      const created = mapRepoDto(data);
-      if (!created) throw new Error("Repository creation response did not include repository details.");
-
-      setSelectedRepo(created);
-      setForm({ name: "", description: "", isPrivate: false });
-      setShowModal(false);
-      setFeedback({ type: "success", text: `Repository "${created.name}" created and selected.` });
-      if (created.htmlUrl && selectedTrack && isAuthenticated()) {
-        await saveRepoForTrack(created.htmlUrl, selectedTrack);
-      }
+      const saved = await saveTrackRepo(track.slug, check.url);
+      const mapped = mapRepoDto(saved);
+      if (!mapped) throw new Error("Unexpected response from repository API.");
+      setSelectedRepo(mapped);
+      setSelectedTrack(track);
+      setFeedback({ type: "success", text: `Connected ${mapped.fullName} for the ${track.label} learning track.` });
+      closeCreateModal();
     } catch (err) {
-      setCreateError(err.message || "Failed to create GitHub repository.");
+      setCreateError(err.message || "Failed to connect created repository.");
     } finally {
       setCreating(false);
     }
@@ -322,7 +420,7 @@ export default function Profile({ repoPreview = false }) {
 
           {isRepoOpen && (
             <div role="menu" className="absolute left-0 right-0 z-20 mt-2 space-y-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
-              <button type="button" role="menuitem" className={MENU_ITEM_CLS} onClick={() => { setOpenMenu(null); setCreateError(""); setShowModal(true); }}>
+              <button type="button" role="menuitem" className={MENU_ITEM_CLS} onClick={() => { setOpenMenu(null); resetCreateModal(); setShowModal(true); }}>
                 <Plus className="h-4 w-4 text-violet-600" /> Create Repository
               </button>
               <button type="button" role="menuitem" className={MENU_ITEM_CLS} onClick={() => { setOpenMenu(null); setRepoUrlError(""); setRepoUrl(selectedRepo?.htmlUrl || ""); setShowUrlForm(true); }}>
@@ -426,43 +524,75 @@ export default function Profile({ repoPreview = false }) {
     </div>
   );
 
+  const newRepoGitHubUrl = form.name.trim()
+    ? buildGitHubNewRepoUrl({ name: form.name, description: form.description, isPrivate: form.isPrivate })
+    : "https://github.com/new";
+
   const createRepoModal = showModal && (
     <div role="dialog" aria-modal="true" aria-labelledby="create-repo-modal-title" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
       <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">
           <h2 id="create-repo-modal-title" className="text-lg font-bold text-slate-800">Create GitHub Repository</h2>
-          <button type="button" aria-label="Close modal" onClick={() => setShowModal(false)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer">
+          <button type="button" aria-label="Close modal" onClick={closeCreateModal} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer">
             <X className="h-5 w-5" />
           </button>
         </div>
 
         <form onSubmit={handleCreateSubmit} className="mt-5 space-y-4">
-          <div>
-            <label htmlFor="new-repo-name" className="mb-1.5 block text-sm font-medium text-slate-700">Repository Name</label>
-            <input id="new-repo-name" type="text" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="e.g. backend-upskilling-project" className={INPUT_CLS} />
-          </div>
-          <div>
-            <label htmlFor="new-repo-description" className="mb-1.5 block text-sm font-medium text-slate-700">
-              Description <span className="text-slate-400">(optional)</span>
-            </label>
-            <textarea id="new-repo-description" rows={3} value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} placeholder="Short description for your repository" className={INPUT_CLS} />
-          </div>
-          <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
-            <input type="checkbox" checked={form.isPrivate} onChange={(e) => setForm((f) => ({ ...f, isPrivate: e.target.checked }))} className="h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500" />
-            Make repository private
-          </label>
+          {createStep === "details" ? (
+            <>
+              <div>
+                <label htmlFor="new-repo-name" className="mb-1.5 block text-sm font-medium text-slate-700">Repository Name</label>
+                <input id="new-repo-name" type="text" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="e.g. backend-upskilling-project" className={INPUT_CLS} />
+              </div>
+              <div>
+                <label htmlFor="new-repo-description" className="mb-1.5 block text-sm font-medium text-slate-700">
+                  Description <span className="text-slate-400">(optional)</span>
+                </label>
+                <textarea id="new-repo-description" rows={3} value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} placeholder="Short description for your repository" className={INPUT_CLS} />
+              </div>
+              <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
+                <input type="checkbox" checked={form.isPrivate} onChange={(e) => setForm((f) => ({ ...f, isPrivate: e.target.checked }))} className="h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500" />
+                Make repository private
+              </label>
+              <p className="rounded-xl border border-violet-100 bg-violet-50/60 px-3.5 py-2.5 text-xs text-slate-600">
+                This will open GitHub&apos;s pre-filled repository creation page in a new tab. After creating it, come back here to connect it to your {(selectedTrack || TRACKS[0]).label} track.
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-xs text-emerald-800">
+                Finish creating <span className="font-semibold">{form.name.trim()}</span> on GitHub, then confirm the repository URL below to link it to your <span className="font-semibold">{(selectedTrack || TRACKS[0]).label}</span> track.
+              </div>
+              <div>
+                <label htmlFor="created-repo-url" className="mb-1.5 block text-sm font-medium text-slate-700">Created Repository URL</label>
+                <input id="created-repo-url" type="url" value={pendingRepoUrl} onChange={(e) => setPendingRepoUrl(e.target.value)} placeholder="https://github.com/username/repository-name" className={INPUT_CLS} />
+              </div>
+              <a href={newRepoGitHubUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-xs font-medium text-violet-700 hover:underline">
+                Re-open GitHub repository creation page <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            </>
+          )}
           {createError && (
             <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> <span>{createError}</span>
             </div>
           )}
           <div className="flex justify-end gap-3 pt-2">
-            <button type="button" onClick={() => setShowModal(false)} disabled={creating} className="rounded-full border border-slate-300 px-5 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50 transition-colors cursor-pointer">
-              Cancel
-            </button>
+            {createStep === "confirm" ? (
+              <button type="button" onClick={() => { setCreateError(""); setCreateStep("details"); }} disabled={creating} className="rounded-full border border-slate-300 px-5 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50 transition-colors cursor-pointer">
+                Back
+              </button>
+            ) : (
+              <button type="button" onClick={closeCreateModal} disabled={creating} className="rounded-full border border-slate-300 px-5 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50 transition-colors cursor-pointer">
+                Cancel
+              </button>
+            )}
             <button type="submit" disabled={creating} className="inline-flex items-center gap-2 rounded-full bg-violet-600 px-5 py-2 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50 transition-colors cursor-pointer">
               {creating && <Loader2 className="h-4 w-4 animate-spin" />}
-              {creating ? "Creating..." : "Create Repository"}
+              {createStep === "details" ? (
+                <>Create on GitHub <ExternalLink className="h-3.5 w-3.5" /></>
+              ) : creating ? "Connecting..." : "Connect Repository"}
             </button>
           </div>
         </form>
@@ -581,9 +711,10 @@ export default function Profile({ repoPreview = false }) {
                   <form onSubmit={handleConnectUsername} className="space-y-3">
                     <label htmlFor="github-username" className="block text-sm font-medium text-slate-700">GitHub Username or Profile URL</label>
                     <div className="flex flex-col gap-3 sm:flex-row">
-                      <input id="github-username" type="text" value={usernameInput} onChange={(e) => setUsernameInput(e.target.value)} placeholder="e.g. octocat or https://github.com/octocat" className={`flex-1 ${INPUT_CLS}`} />
-                      <button type="submit" className="rounded-xl bg-violet-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-violet-700 transition-colors cursor-pointer">
-                        Connect Account
+                      <input id="github-username" type="text" value={usernameInput} onChange={(e) => setUsernameInput(e.target.value)} placeholder="e.g. octocat or github.com/octocat" className={`flex-1 ${INPUT_CLS}`} />
+                      <button type="submit" disabled={connectingUsername} className="inline-flex items-center justify-center gap-2 rounded-xl bg-violet-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50 transition-colors cursor-pointer">
+                        {connectingUsername && <Loader2 className="h-4 w-4 animate-spin" />}
+                        {connectingUsername ? "Verifying..." : "Connect Account"}
                       </button>
                     </div>
                     {authError && <p className="text-sm text-red-600">{authError}</p>}

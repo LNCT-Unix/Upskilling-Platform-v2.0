@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import Navbar from "../components/layout/Navbar";
@@ -9,6 +9,7 @@ import * as auth from "../api/auth";
 describe("Navbar and Profile GitHub integration", () => {
   beforeEach(() => {
     localStorage.clear();
+    vi.restoreAllMocks();
   });
 
   it("removes GitHub Connect from navbar, routes profile icon to Profile, and toggles GitHub inside Profile", () => {
@@ -45,7 +46,13 @@ describe("Navbar and Profile GitHub integration", () => {
     expect(screen.getByText("Not Connected")).toBeInTheDocument();
   });
 
-  it("allows connecting and disconnecting a GitHub username from Profile", () => {
+  it("verifies, connects, and disconnects a GitHub username from Profile", async () => {
+    global.fetch = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ login: "octocat" }),
+    });
+
     render(
       <MemoryRouter initialEntries={["/profile"]}>
         <Routes>
@@ -58,17 +65,23 @@ describe("Navbar and Profile GitHub integration", () => {
     expect(screen.getByText("Not Connected")).toBeInTheDocument();
 
     const input = screen.getByLabelText(/GitHub Username or Profile URL/i);
-    fireEvent.change(input, { target: { value: "https://github.com/octocat" } });
+    fireEvent.change(input, { target: { value: "www.github.com/octocat" } });
     fireEvent.click(screen.getByRole("button", { name: "Connect Account" }));
 
-    expect(screen.getByText("Connected")).toBeInTheDocument();
+    expect(await screen.findByText("Connected")).toBeInTheDocument();
     expect(screen.getByText("@octocat")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Disconnect GitHub/i }));
     expect(screen.getByText("Not Connected")).toBeInTheDocument();
   });
 
-  it("shows validation errors for empty or invalid GitHub usernames", () => {
+  it("shows validation and not-found errors for empty, invalid, or nonexistent GitHub usernames", async () => {
+    global.fetch = vi.fn().mockResolvedValueOnce({
+      ok: false,
+      status: 404,
+      json: async () => ({ message: "Not Found" }),
+    });
+
     render(
       <MemoryRouter initialEntries={["/profile"]}>
         <Routes>
@@ -87,5 +100,13 @@ describe("Navbar and Profile GitHub integration", () => {
     fireEvent.change(input, { target: { value: "invalid--username" } });
     fireEvent.click(submitButton);
     expect(screen.getByText("Please enter a valid GitHub username.")).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "github.com/octocat/some-repo" } });
+    fireEvent.click(submitButton);
+    expect(screen.getByText(/Please enter a GitHub profile URL/i)).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "nonexistent-user-xyz" } });
+    fireEvent.click(submitButton);
+    expect(await screen.findByText(/GitHub user "nonexistent-user-xyz" was not found/i)).toBeInTheDocument();
   });
 });

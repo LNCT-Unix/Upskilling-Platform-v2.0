@@ -2,11 +2,9 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { User } from "lucide-react";
 import logo from "../../assets/octobyte-logo.jpeg";
 import {
-  canSwitchRoles,
   getCurrentUser,
   isAuthenticated,
   logoutSession,
-  setActiveRole,
 } from "../../api/auth";
 
 const NAV_ITEMS = [
@@ -21,7 +19,6 @@ export default function Navbar() {
   const navigate = useNavigate();
   const loggedIn = isAuthenticated();
   const currentUser = getCurrentUser();
-  const showRoleSwitcher = canSwitchRoles(currentUser);
   const isMentorExperience = location.pathname.startsWith("/mentor");
   const profilePath = isMentorExperience ? "/mentor/profile" : "/profile";
   const isProfileActive =
@@ -72,43 +69,6 @@ export default function Navbar() {
         )}
 
         <div className="flex items-center gap-3">
-          {loggedIn && showRoleSwitcher && (
-            <div
-              role="group"
-              aria-label="Experience switcher"
-              className="flex items-center rounded-full bg-slate-100 p-1 text-xs font-semibold"
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveRole("USER");
-                  navigate("/dashboard");
-                }}
-                className={`rounded-full px-3 py-1.5 transition-colors cursor-pointer ${
-                  !isMentorExperience
-                    ? "bg-white text-violet-700 shadow-sm"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                Learner
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveRole("MENTOR");
-                  navigate("/mentor/dashboard");
-                }}
-                className={`rounded-full px-3 py-1.5 transition-colors cursor-pointer ${
-                  isMentorExperience
-                    ? "bg-white text-violet-700 shadow-sm"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                Mentor
-              </button>
-            </div>
-          )}
-
           <Link
             to={profilePath}
             aria-label="Profile"

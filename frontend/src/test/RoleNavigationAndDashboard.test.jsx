@@ -90,7 +90,7 @@ describe("Phase 4: Role-Based Navigation, Mentor Activation & Dashboard Integrat
     expect(screen.getByText("Profile Page")).toBeInTheDocument();
   });
 
-  it("shows experience switcher for MENTOR and dual-role users, updates activeRole without mutating roles, and hides for USER-only", () => {
+  it("does not show experience switcher in navbar for MENTOR or dual-role users", () => {
     setAuthSession(null, { id: "m-1", email: "m@example.com", roles: ["MENTOR"], activeRole: "MENTOR" });
     const { unmount: unmountMentor } = render(
       <MemoryRouter initialEntries={["/mentor/dashboard"]}>
@@ -101,11 +101,9 @@ describe("Phase 4: Role-Based Navigation, Mentor Activation & Dashboard Integrat
         </Routes>
       </MemoryRouter>
     );
-    expect(screen.getByRole("group", { name: "Experience switcher" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Learner" }));
-    expect(screen.getByText("Student Dashboard")).toBeInTheDocument();
-    expect(getCurrentUser().activeRole).toBe("USER");
-    expect(getCurrentUser().roles).toEqual(["MENTOR"]);
+    expect(screen.queryByRole("group", { name: "Experience switcher" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Learner" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mentor" })).not.toBeInTheDocument();
     unmountMentor();
 
     setAuthSession(null, { id: "d-1", email: "d@example.com", roles: ["USER", "MENTOR"], activeRole: "USER" });
@@ -121,15 +119,12 @@ describe("Phase 4: Role-Based Navigation, Mentor Activation & Dashboard Integrat
     );
 
     expect(screen.queryByRole("button", { name: "Become a Mentor" })).not.toBeInTheDocument();
-    const mentorBtn = screen.getByRole("button", { name: "Mentor" });
-    fireEvent.click(mentorBtn);
-
-    expect(screen.getByText("Mentor Dashboard")).toBeInTheDocument();
-    expect(getCurrentUser().activeRole).toBe("MENTOR");
-    expect(getCurrentUser().roles).toEqual(["USER", "MENTOR"]);
+    expect(screen.queryByRole("group", { name: "Experience switcher" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Learner" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mentor" })).not.toBeInTheDocument();
   });
 
-  it("promotes authenticated USER to USER + MENTOR via Profile and shows role switcher immediately", async () => {
+  it("promotes authenticated USER to USER + MENTOR via Profile without showing role switcher", async () => {
     setAuthSession(null, { id: "u-1", email: "u@example.com", fullName: "Learner One", roles: ["USER"], activeRole: "USER" });
     global.fetch = vi.fn().mockResolvedValueOnce({
       ok: true,
@@ -161,7 +156,7 @@ describe("Phase 4: Role-Based Navigation, Mentor Activation & Dashboard Integrat
     expect(await screen.findByText("Mentor Dashboard")).toBeInTheDocument();
     expect(getCurrentUser().roles).toEqual(["USER", "MENTOR"]);
     expect(getCurrentUser().activeRole).toBe("MENTOR");
-    expect(screen.getByRole("group", { name: "Experience switcher" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Experience switcher" })).not.toBeInTheDocument();
   });
 
   it("does not show Become a Mentor in USER navbar and routes Profile based on active experience", async () => {
