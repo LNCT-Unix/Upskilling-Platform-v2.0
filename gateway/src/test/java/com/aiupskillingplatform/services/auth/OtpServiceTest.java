@@ -326,18 +326,18 @@ class OtpServiceTest {
         com.aiupskillingplatform.ratelimit.RateLimitProperties rateLimitProperties =
                 new com.aiupskillingplatform.ratelimit.RateLimitProperties();
         assertDoesNotThrow(rateLimitProperties::validate);
-        assertEquals(3, rateLimitProperties.getRules().get("auth-resend-verification-ip-email").getLimit());
+        assertEquals(20, rateLimitProperties.getRules().get("auth-resend-verification-ip-email").getLimit());
         assertEquals(300, rateLimitProperties.getRules().get("auth-resend-verification-ip-email").getWindowSeconds());
-        assertEquals(15, rateLimitProperties.getRules().get("auth-resend-verification-ip").getLimit());
+        assertEquals(80, rateLimitProperties.getRules().get("auth-resend-verification-ip").getLimit());
         assertEquals(3600, rateLimitProperties.getRules().get("auth-resend-verification-ip").getWindowSeconds());
-        assertEquals(3, rateLimitProperties.getRules().get("auth-password-forgot-ip-email").getLimit());
+        assertEquals(20, rateLimitProperties.getRules().get("auth-password-forgot-ip-email").getLimit());
         assertEquals(300, rateLimitProperties.getRules().get("auth-password-forgot-ip-email").getWindowSeconds());
-        assertEquals(10, rateLimitProperties.getRules().get("auth-verify-email-ip-email").getLimit());
+        assertEquals(40, rateLimitProperties.getRules().get("auth-verify-email-ip-email").getLimit());
         assertEquals(300, rateLimitProperties.getRules().get("auth-verify-email-ip-email").getWindowSeconds());
-        assertEquals(30, rateLimitProperties.getRules().get("auth-verify-email-ip").getLimit());
+        assertEquals(120, rateLimitProperties.getRules().get("auth-verify-email-ip").getLimit());
         assertEquals(3600, rateLimitProperties.getRules().get("auth-verify-email-ip").getWindowSeconds());
-        assertEquals(5, rateLimitProperties.getRules().get("auth-password-reset").getLimit());
-        assertEquals(900, rateLimitProperties.getRules().get("auth-password-reset").getWindowSeconds());
+        assertEquals(30, rateLimitProperties.getRules().get("auth-password-reset").getLimit());
+        assertEquals(600, rateLimitProperties.getRules().get("auth-password-reset").getWindowSeconds());
     }
 
     private OtpVerification activeRecord(String email, OtpPurpose purpose, String code, Instant createdAt) {
